@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>均线研究室 · A股收盘选股</title>
+  <link rel="stylesheet" href="static/style.css">
+  <script src="static/vendor/echarts.min.js" defer></script>
+  <script src="static/intraday.js" defer></script>
+  <script src="static/app.js" defer></script>
+</head>
+<body data-shared-view="true" data-static-archive="true">
+  <aside class="sidebar">
+    <a class="brand" href="./"><span class="brand-mark">∿</span><span>均线研究室<small>DAILY STOCK SCREENER</small></span></a>
+    <div class="side-label">工作空间</div>
+    <a class="nav-item active" href="#overview"><span>▦</span> 收盘选股</a>
+    <a id="review-nav" class="nav-item" href="#short-review" hidden><span>◷</span> 短线复盘</a>
+    <a class="nav-item" href="#rules"><span>≋</span> 策略规则</a>
+    <div class="side-bottom"><span class="local-dot"></span> 公开档案 · GitHub Pages<small>沪深北 A 股 / 前复权 / 日线</small></div>
+  </aside>
+  <main id="overview">
+    <header class="topbar"><div class="strategy-picker"><div id="strategy-categories" class="strategy-categories" role="group" aria-label="策略类别"><button data-category="trend" class="active" aria-pressed="true">趋势策略</button><button data-category="short-term" aria-pressed="false">短线策略</button></div><label for="strategy">我的策略</label><select id="strategy"><option value="ma-pullback">均线多头回调</option></select><small id="strategy-version">独立保存策略与历史记录</small></div><div class="topbar-actions"><button id="share-page" class="secondary">分享网页</button><span id="schedule" class="top-tag">手动更新可用</span></div></header>
+    <section class="heading">
+      <div><h1 id="strategy-title">均线多头回调</h1><p id="strategy-summary">中长期均线多头排列，短期均线回调，近10日守住MA40。</p></div>
+      <div class="actions"><button id="refresh" class="primary">↻ <span>更新全部策略</span></button><button id="force" class="secondary" title="重新获取行情并更新全部策略">强制刷新全部</button></div>
+    </section>
+    <div class="shared-view-note">只读档案 · 交易日范围 2026-11-01 至 2026-11-30</div>
+    <section id="notice" class="notice" role="status">正在读取已发布的选股记录…</section>
+    <section id="global-update" class="global-update" aria-label="全部策略更新进度" hidden><div class="global-update-heading"><strong>全部策略更新</strong><span id="global-update-status"></span></div><p id="global-update-message"></p><progress id="global-update-progress" max="1" value="0"></progress><div id="global-update-items" class="global-update-items"></div></section>
+    <section id="short-context" class="short-context" aria-label="短线观察数据范围" hidden></section>
+    <section class="stats">
+      <article><span>符合全部条件</span><strong id="matched">—</strong><small id="rule-count">满足当前策略全部条件</small><i class="stat-symbol">↗</i></article>
+      <article><span>已检查 / 候选池</span><strong id="coverage">—</strong><small id="coverage-note">沪深北 A 股，未添加其他排除项</small></article>
+      <article><span>历史数据不足</span><strong id="short">—</strong><small id="minimum-history">当前策略至少需要550条日线</small></article>
+      <article><span>需检查的数据</span><strong id="issues">—</strong><small>获取失败、行情过期或日线缺失</small></article>
+    </section>
+    <section id="progress-box" class="progress-box" hidden><div><span id="progress-text">准备中</span><span id="progress-number"></span></div><progress id="progress" max="100" value="0"></progress></section>
+    <section class="archive-bar" aria-label="历史选股回看">
+      <div><strong>历史选股回看</strong><small id="archive-caption">每天的入选名单自动保存</small></div>
+      <div class="archive-controls">
+        <button id="backfill" class="secondary">补算本策略近30天</button>
+        <button id="older-day" class="secondary" disabled>← 上一交易日</button>
+        <div class="date-picker-wrap">
+          <button id="date-picker" class="date-picker" aria-expanded="false" aria-controls="date-calendar">选择选股日期 ▾</button>
+          <div id="date-calendar" class="date-calendar" hidden>
+            <div class="calendar-heading"><button id="calendar-previous" aria-label="上个月">‹</button><label class="sr-only" for="calendar-month">选择月份</label><input type="month" id="calendar-month"><button id="calendar-next" aria-label="下个月">›</button></div>
+            <div class="calendar-weekdays"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+            <div id="calendar-days" class="calendar-days"></div>
+            <div class="calendar-caption">点击有记录的日期查看名单</div>
+          </div>
+        </div>
+        <label class="sr-only" for="run-history">选择筛选批次</label>
+        <select id="run-history"><option value="">当日筛选批次</option></select>
+        <button id="newer-day" class="secondary" disabled>下一交易日 →</button>
+        <button id="latest-day" class="secondary">回到最近</button>
+      </div>
+      <div id="recent-days" class="recent-days" aria-label="最近选股日期"></div>
+    </section>
+    <section class="results-panel">
+      <div class="panel-title"><div><h2>入选股票 <span id="result-count" class="count">0</span></h2><p id="data-caption">等待首次更新</p></div><div class="result-tools"><button id="export" class="secondary" disabled>↓ 导出当日名单</button></div></div>
+      <div class="table-toolbar"><span class="list-hint">点击整行股票查看 K 线及分时图，支持 Enter 键选择</span><input id="search" type="search" placeholder="搜索入选股票代码或名称" aria-label="搜索股票"></div>
+      <div class="table-scroll"><table><thead id="table-head"></thead><tbody id="table-body"></tbody></table></div>
+      <div id="empty" class="empty"><div class="empty-icon">⌁</div><h3>从一次收盘筛选开始</h3><p>运行后，这里会列出符合策略的股票及各条均线数值。</p></div>
+      <div class="table-footer"><span id="table-summary">数据尚未加载</span><div><button id="previous" class="page-button" disabled>上一页</button><span id="page-label">1 / 1</span><button id="next" class="page-button" disabled>下一页</button></div></div>
+    </section>
+    <section id="chart-panel" class="chart-panel" aria-label="入选股票K线图">
+      <div class="chart-heading">
+        <div><h2 id="chart-title">入选股票 K 线</h2><p id="chart-caption">选中一只股票，查看日 K 线及策略均线</p></div>
+        <div class="chart-actions">
+          <div id="chart-modes" class="segmented-buttons" role="group" aria-label="K线查看模式"><button data-mode="snapshot" class="active" aria-pressed="true">截至入选日</button><button data-mode="latest" aria-pressed="false">最新行情</button></div>
+          <button id="fullscreen-chart" class="chart-button" aria-expanded="false">放大看图</button>
+        </div>
+      </div>
+      <div class="chart-toolbar"><span class="period-label">日 K · 前复权</span><div id="chart-ranges"><button data-range="60">近60日</button><button data-range="120" class="active">近120日</button><button data-range="250">近250日</button><button data-range="all">全部</button></div><label class="chart-marker-toggle"><input type="checkbox" id="chart-markers" checked>日期标记</label><span class="chart-instruction">滚轮缩放 · 拖动平移 · 均线图例可开关</span></div>
+      <div id="selection-timeline" class="selection-timeline" aria-label="连续入选与调整信息" hidden></div>
+      <div id="quote-strip" class="quote-strip">等待选择股票</div>
+      <div class="chart-container"><div id="kline-chart" role="img" aria-label="日K线、成交量与七条策略均线"></div><div id="chart-message" class="chart-message">入选股票的 K 线会显示在这里</div></div>
+      <div id="chart-footnote" class="chart-footnote">红涨绿跌 · 上方为价格与均线，下方为成交量 · 底部三角标记选股日期</div>
+    </section>
+    <section id="intraday-panel" class="chart-panel intraday-panel" aria-label="每日分时价格与成交量">
+      <div class="chart-heading">
+        <div><h2 id="intraday-title">每日分时</h2><p id="intraday-caption">选择股票后查看分时价格和对应成交量</p></div>
+        <div class="chart-actions"><button id="intraday-previous" class="chart-button" aria-label="前一个分时交易日">‹</button><label class="sr-only" for="intraday-date">选择分时日期</label><select id="intraday-date"><option value="">选择分时日期</option></select><button id="intraday-next" class="chart-button" aria-label="后一个分时交易日">›</button><button id="intraday-latest" class="chart-button">最新分时</button><button id="intraday-refresh" class="chart-button">刷新分时</button></div>
+      </div>
+      <div id="intraday-quote" class="quote-strip">等待选择股票</div>
+      <div class="intraday-container"><div id="intraday-chart" role="img" aria-label="每日分时价格、均价及当日分时成交量"></div><div id="intraday-message" class="chart-message">选择股票后加载分时图</div></div>
+      <div id="intraday-footnote" class="chart-footnote">白线为价格，黄线为成交均价，下方柱形为对应时间段的成交量</div>
+    </section>
+    <section id="short-review" class="short-review" aria-label="每日短线情绪与热门股复盘" hidden>
+      <div class="panel-title"><div><h2>每日短线复盘</h2><p id="review-caption"></p></div><span id="review-phase" class="phase-label"></span></div>
+      <div id="review-metrics" class="review-metrics"></div>
+      <div id="review-commentary" class="review-commentary"></div>
+      <div id="review-structure" class="review-structure"></div>
+      <details class="review-method"><summary>判断依据与数据覆盖</summary><div id="review-method"></div></details>
+      <div class="review-stock-heading"><h3>热门股逐只点评</h3><div id="review-filters" class="review-filters" role="group" aria-label="热门股复盘筛选"><button data-filter="all" class="active" aria-pressed="true">全部热门</button><button data-filter="matched" aria-pressed="false">已入选</button><button data-filter="unmatched" aria-pressed="false">未入选与待补</button></div></div>
+      <div id="review-stocks" class="review-stocks"></div>
+    </section>
+    <section id="rules" class="rules-panel"><div><div id="rule-version" class="eyebrow">ma-pullback-v1</div><h2 id="rule-title">均线多头回调</h2><p id="rule-description">全部规则同时成立才会入选。</p><div class="rule-tags"><span>前复权价格</span><span>包含目标交易日</span></div></div><ol id="rule-list"><li>MA40 &gt; MA60 &gt; MA120 &gt; MA250 &gt; MA550</li><li>MA5 &gt; MA40，且 MA14 &gt; MA40</li><li>当日 MA5 &lt; 近15个交易日 MA5 的最大值</li><li>当日 MA14 &lt; 近15个交易日 MA14 的最大值</li><li>近10个交易日，每日最低价 ≥ 该日 MA40</li></ol></section>
+    <footer>免费公开行情 · 新浪股票列表 / 腾讯、新浪及东方财富日线 <span>16:00 前运行采用上一已收盘交易日。均线显示四位小数，判断使用完整精度。</span></footer>
+  </main>
+  <dialog id="detail"><div class="dialog-heading"><h2 id="detail-title"></h2><button id="close-detail" class="icon-button" aria-label="关闭详情">×</button></div><div id="detail-content"></div></dialog>
+  <dialog id="share-dialog" aria-labelledby="share-title"><div class="dialog-heading"><h2 id="share-title">分享当前页面</h2><button id="close-share" class="icon-button" aria-label="关闭分享">×</button></div><div class="share-content"><p id="share-status" role="status">正在准备分享链接…</p><label for="share-url">公开查看链接</label><div class="share-link-row"><input id="share-url" type="url" readonly><button id="copy-share" class="primary" disabled>复制链接</button></div><p class="share-note">接收者可查看当前策略及所选日期的名单和图表。持有链接的人可查看已发布档案。</p></div></dialog>
+</body>
+</html>
