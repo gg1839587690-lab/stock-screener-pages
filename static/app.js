@@ -931,8 +931,12 @@ async function refresh() {
     $('strategy').value = selectedStrategy;
     const definition = definitions.find(item => item.id === selectedStrategy);
     renderDefinition(!followLatest && current?.strategy_id === selectedStrategy && current.definition ? current.definition : definition);
-    $('schedule').textContent = staticArchive ? `发布于 ${status.published_at.slice(0, 16).replace('T', ' ')}` :
-      status.schedule?.installed ? `已登记每日 ${status.schedule.time} 更新` : '手动更新可用';
+    if (staticArchive) {
+      const scheduleLabel = status.scheduled_time ? `每日 ${status.scheduled_time} 开始筛选 · ` : '';
+      $('schedule').textContent = scheduleLabel + `发布于 ${status.published_at.slice(0, 16).replace('T', ' ')}`;
+    } else {
+      $('schedule').textContent = status.schedule?.installed ? `已登记每日 ${status.schedule.time} 更新` : '手动更新可用';
+    }
     archives = status.archives;
     strategyRuns = status.runs;
     cacheRevision = status.runs[0] ? `${status.runs[0].id}/${status.runs[0].state}` : '';
