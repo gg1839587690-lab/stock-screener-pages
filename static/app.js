@@ -613,7 +613,10 @@ async function loadChart(row) {
     renderSelectionTimeline(payload.stock, payload.selected_date);
     const snapshotLabel = payload.origin === 'backfill' ? '历史回溯快照（当前复权口径）' : '入选时历史快照';
     $('chart-caption').textContent = `${payload.is_review ? '观察于' : '入选于'} ${payload.selected_date} · 行情截至 ${payload.last_date} · ${payload.source} · ${mode === 'snapshot' ? snapshotLabel : '当前缓存前复权口径'}`;
-    $('chart-footnote').textContent = mode === 'snapshot' ? `${snapshotLabel} · 红涨绿跌 · 底部三角标记日期，悬停查看详情` : '最近下载的已收盘行情 · 底部三角标记日期，悬停查看详情 · 复权基准可能与历史快照不同';
+    const markerHint = '细虚线标记本轮入选起点，底部三角标记其他日期';
+    $('chart-footnote').textContent = mode === 'snapshot'
+      ? `${snapshotLabel} · 红涨绿跌 · ${markerHint}`
+      : `最近下载的已收盘行情 · ${markerHint} · 复权基准可能与历史快照不同`;
     drawChart();
     $('chart-message').hidden = true;
   } catch (error) {
@@ -668,16 +671,21 @@ function drawChart() {
   const chartPeriods = displayedPeriods();
   const dates = bars.map(bar => bar.date);
   const stock = chartPayload.stock;
+  const showMarkers = $('chart-markers').checked;
+  const firstDate = stock.streak_start_date || chartPayload.selected_date;
+  const firstSelection = showMarkers && stock.status === 'matched' && dates.includes(firstDate)
+    ? {date: firstDate, label: stock.streak_bounded ? '本轮首次入选' : '已知连续入选起点'}
+    : null;
   const markers = new Map();
   function markDate(day, label, color) {
-    if (!$('chart-markers').checked) return;
-    if (!day || !dates.includes(day)) return;
+    if (!showMarkers || !day || !dates.includes(day)) return;
     const existing = markers.get(day);
     if (existing) { existing.name += `、${label}`; return; }
     markers.set(day, {name: label, value: [day, 0], itemStyle: {color}, date: day});
   }
-  if (stock.status === 'matched') markDate(stock.streak_start_date, stock.streak_bounded ? '本轮首次入选' : '已知连续起点', '#68d5b7');
-  markDate(chartPayload.selected_date, stock.status === 'matched' ? '本次入选' : '观察日', '#f0bb4b');
+  if (chartPayload.selected_date !== firstSelection?.date) {
+    markDate(chartPayload.selected_date, stock.status === 'matched' ? '本次入选' : '观察日', '#f0bb4b');
+  }
   markDate(stock.adjustment_start, '开始调整', '#77b5f6');
   const peakBar = bars.find(bar => bar.date === stock.first_peak_date);
   const axis = {
@@ -755,7 +763,13 @@ function drawChart() {
       formatter: params => {
         const bar = bars.find(bar => bar.date === params[0]?.axisValue) || bars[params[0]?.dataIndex];
         if (!bar) return '';
-        return `${bar.date}${markers.has(bar.date) ? '<br>' + markers.get(bar.date).name : ''}<br>开 ${number(bar.open)}　高 ${number(bar.high)}<br>收 ${number(bar.close)}　低 ${number(bar.low)}<br>` +
+        const dateLabels = [];
+        if (bar.date === firstSelection?.date) {
+          dateLabels.push(firstSelection.label);
+          if (bar.date === chartPayload.selected_date) dateLabels.push('本次入选');
+        }
+        if (markers.has(bar.date)) dateLabels.push(markers.get(bar.date).name);
+        return `${bar.date}${dateLabels.length ? '<br>' + dateLabels.join('、') : ''}<br>开 ${number(bar.open)}　高 ${number(bar.high)}<br>收 ${number(bar.close)}　低 ${number(bar.low)}<br>` +
           chartPeriods.map((period, index) => `<span style="color:${maColors[index]}">MA${period} ${number(bar[`ma${period}`])}</span>`).join('<br>');
       }
     },
@@ -851,6 +865,25 @@ function drawChart() {
       }
     }, ],
     series: [{
+        name: '本轮入选起点',
+        type: 'custom',
+        z: 1,
+        silent: true,
+        clip: true,
+        tooltip: {show: false},
+        encode: {x: 0},
+        data: firstSelection ? [[firstSelection.date]] : [],
+        renderItem: (params, api) => {
+          const grid = params.coordSys;
+          const [x] = api.coord([api.value(0), 0]);
+          if (x < grid.x || x > grid.x + grid.width) return;
+          return {
+            type: 'line',
+            shape: {x1: x, x2: x, y1: grid.y, y2: grid.y + grid.height},
+            style: {stroke: '#8cdcc8', lineWidth: 1, opacity: 0.52, lineDash: [4, 3]},
+          };
+        },
+      }, {
         name: '日K',
         type: 'candlestick',
         data: bars.map(bar => [bar.open, bar.close, bar.low, bar.high]),
