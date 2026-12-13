@@ -92,10 +92,14 @@ function notice(text, tone = '') {
   $('notice').className = `notice ${tone}`;
 }
 
+function archiveDate() {
+  return current?.context?.ranking_date || current?.target;
+}
+
 function renderCalendar() {
-  if (!calendarMonth) calendarMonth = (current?.target || archives[0]?.date || new Date().toLocaleDateString('sv-SE')).slice(0, 7);
+  if (!calendarMonth) calendarMonth = (archiveDate() || archives[0]?.date || new Date().toLocaleDateString('sv-SE')).slice(0, 7);
   const [year, month] = calendarMonth.split('-').map(Number);
-  const signature = JSON.stringify([calendarMonth, current?.target, archives]);
+  const signature = JSON.stringify([calendarMonth, archiveDate(), archives]);
   if ($('calendar-days').dataset.signature === signature) return;
   $('calendar-days').dataset.signature = signature;
   $('calendar-month').value = calendarMonth;
@@ -112,11 +116,12 @@ function renderCalendar() {
   for (let day = 1; day <= new Date(year, month, 0).getDate(); day++) {
     const date = `${calendarMonth}-${String(day).padStart(2, '0')}`;
     const entry = byDate.get(date);
-    const button = element('button', String(day), date === current?.target ? 'selected' : '');
+    const button = element('button', String(day), date === archiveDate() ? 'selected' : '');
     button.disabled = !entry;
-    button.setAttribute('aria-label', `${date}${entry ? `，入选${entry.matched}只` : '，暂无记录'}`);
+    const weekendLabel = entry?.trade_date ? '，周日热门榜' : '';
+    button.setAttribute('aria-label', `${date}${weekendLabel}${entry ? `，入选${entry.matched}只` : '，暂无记录'}`);
     if (entry) {
-      button.append(element('small', entry.available === false ? '未覆盖' : `${entry.matched}只`));
+      button.append(element('small', entry.available === false ? '未覆盖' : entry.trade_date ? '周日榜' : `${entry.matched}只`));
       button.addEventListener('click', () => {
         selectDay(entry);
         closeCalendar();
@@ -133,7 +138,7 @@ function closeCalendar() {
 }
 
 function renderArchive() {
-  const target = current?.target || archives[0]?.date;
+  const target = archiveDate() || archives[0]?.date;
   $('date-picker').textContent = target ? `${target} ▾` : '选择选股日期 ▾';
   renderCalendar();
   const recentSignature = JSON.stringify([target, archives.slice(0, 7)]);
@@ -141,20 +146,22 @@ function renderArchive() {
     $('recent-days').dataset.signature = recentSignature;
     $('recent-days').replaceChildren(...archives.slice(0, 7).reverse().map(entry => {
       const button = element('button', entry.date.slice(5), entry.date === target ? 'active' : '');
-      button.append(element('small', entry.available === false ? '未覆盖' : `${entry.matched}只入选`));
+      const summary = entry.available === false ? '未覆盖' : `${entry.matched}只入选`;
+      button.append(element('small', entry.trade_date ? `周日榜 · ${summary}` : summary));
       button.setAttribute('aria-label', `查看${entry.date}，入选${entry.matched}只`);
       button.addEventListener('click', () => selectDay(entry));
       return button;
     }));
   }
-  const index = archives.findIndex(entry => entry.date === current?.target);
+  const index = archives.findIndex(entry => entry.date === archiveDate());
   $('older-day').disabled = index < 0 || index >= archives.length - 1;
   $('newer-day').disabled = index <= 0;
   $('latest-day').disabled = followLatest;
-  $('archive-caption').textContent = `已保存 ${archives.length} 个交易日 · 同日默认展示最近一次完成的筛选`;
+  $('archive-caption').textContent = `已保存 ${archives.length} 个日期的记录 · 同日默认展示最近一次完成的筛选`;
   const batches = strategyRuns.filter(run => run.target && run.target === current?.target && run.state !== 'building');
   const batchOptions = batches.map(run => {
-    const option = element('option', `${run.started.slice(11, 19)} · ${run.version.split('-').at(-1)} · ${run.origin === 'backfill' ? '历史回溯' : '每日筛选'} · ${run.matched}只 · ${labels[run.state]}`);
+    const kind = run.origin === 'weekend' ? '周日热门榜' : run.origin === 'backfill' ? '历史回溯' : '每日筛选';
+    const option = element('option', `${run.started.slice(11, 19)} · ${run.version.split('-').at(-1)} · ${kind} · ${run.matched}只 · ${labels[run.state]}`);
     option.value = run.id;
     return option;
   });
@@ -237,11 +244,14 @@ function renderShortContext() {
     element('span', `${context.ranking_stage || ''}${captured ? ' · 热门榜采集于 ' + captured : ''}`),
     element('span', context.selection_scope === 'unavailable' ? '该日数据未覆盖，入选名单尚无法确认。' : `${context.pool_source} ${context.limit_pool_count} 只 · 本次候选 ${context.candidate_count} 只 · 成交量排名包含当日`),
   );
+  if (context.ranking_date) {
+    $('short-context').prepend(element('strong', `周日热门榜 ${context.ranking_date} · 上个交易日行情 ${context.trade_date}`));
+  }
   (context.provider_status || []).forEach(source => {
     const capturedAt = source.captured_at?.replace('T', ' ').slice(0, 19);
     $('short-context').append(element('span', `${source.source} · ${source.available ? '已取得前10' : '该日未覆盖'}${capturedAt ? ' · ' + capturedAt : ''}`));
   });
-  const reviewLink = element('a', '查看今日情绪与热门股复盘 →');
+  const reviewLink = element('a', '查看收盘情绪与热门股复盘 →');
   reviewLink.href = '#short-review';
   $('short-context').append(reviewLink);
 }
@@ -438,6 +448,7 @@ function renderRun() {
   const finished = current.finished?.replace('T', ' ').slice(0, 19);
   const recordType = current.origin === 'backfill'
     ? selectedCategory === 'short-term' ? '历史回溯 · 当日涨停池与近5日量能' : '历史回溯 · 当前股票池及前复权口径'
+    : current.origin === 'weekend' ? `周日热门榜 · ${archiveDate()}`
     : current.origin === 'backfill_job' ? '历史补算任务' : '每日选股记录';
   $('data-caption').textContent = `${current.strategy_name || '均线多头回调'} · ${current.version} · ${current.target || '准备中'} · ${recordType} · ${labels[current.state]} · ${finished ? '保存于 ' + finished : '开始于 ' + current.started.replace('T', ' ').slice(0, 19)}`;
   notice(current.message.replace('请查看数据问题并重试', '可稍后重试'), ['failed', 'interrupted'].includes(current.state) ? 'error' : current.state === 'partial' ? 'warning' : '');
@@ -1106,7 +1117,7 @@ $('date-picker').addEventListener('click', () => {
   $('date-calendar').hidden = !opening;
   $('date-picker').setAttribute('aria-expanded', String(opening));
   if (opening) {
-    calendarMonth = (current?.target || archives[0]?.date || '').slice(0, 7);
+    calendarMonth = (archiveDate() || archives[0]?.date || '').slice(0, 7);
     renderCalendar();
   }
 });
@@ -1128,8 +1139,8 @@ $('calendar-next').addEventListener('click', () => shiftCalendar(1));
 document.addEventListener('click', event => {
   if (!event.target.closest('.date-picker-wrap')) closeCalendar();
 });
-$('older-day').addEventListener('click', () => selectDay(archives[archives.findIndex(entry => entry.date === current?.target) + 1]));
-$('newer-day').addEventListener('click', () => selectDay(archives[archives.findIndex(entry => entry.date === current?.target) - 1]));
+$('older-day').addEventListener('click', () => selectDay(archives[archives.findIndex(entry => entry.date === archiveDate()) + 1]));
+$('newer-day').addEventListener('click', () => selectDay(archives[archives.findIndex(entry => entry.date === archiveDate()) - 1]));
 $('latest-day').addEventListener('click', () => {
   followLatest = true;
   selectedSymbol = null;
