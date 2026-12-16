@@ -1,3 +1,7 @@
+.study-mobile { display: none; }
+@media (max-width: 960px) {
+  .study-mobile { display: inline-flex; align-items: center; text-decoration: none; }
+}
 :root {
   --ink: #182b33;
   --muted: #73828b;
