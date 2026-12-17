@@ -9,7 +9,8 @@ const tone = n => n > 0 ? 'up' : n < 0 ? 'down' : '';
 const mean = values => values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
 const label = id => $(id).selectedOptions[0].textContent;
 const pageSize = 15;
-let study, quotes, monthsChart, histChart;
+let archive, study, quotes, monthsChart, histChart;
+let version = 'revised';
 let exit = 5;
 let expanded = false;
 let rows = [], visible = [], page = 0, currentIndex = 0;
@@ -52,12 +53,12 @@ function dateAllowed(row) {
   return true;
 }
 function trade(row, id) {
-  if (row.reason) return {...row, id, mask: row.passMask, result: null};
+  if (row.reason) return {...row, id, mask: row[version], result: null};
   const leg = row[exit];
   let result = leg.ret;
   if (result != null && $('cost').value === 'net') result = (1 + result) * 0.99869 / 1.00081 - 1;
   if (Math.abs(result) < 1e-11 && result != null) result = 0;
-  return {...row, id, mask: leg.mask, sell: leg.sell, trigger: leg.trigger, days: leg.days, result};
+  return {...row, id, mask: leg[version], sell: leg.sell, trigger: leg.trigger, days: leg.days, result};
 }
 function summarize(items) {
   const values = items.map(r => r.result).sort((a, b) => a - b);
@@ -76,7 +77,7 @@ function metric(name, value, note, style) {
   box.append(element('strong', value, style), element('small', note));
   return box;
 }
-function renderStats(s) {
+function renderStats(s, otherBase) {
   $('metrics').replaceChildren(
     metric('胜率', pct(s.rate), count(s.wins) + ' 笔盈利 / ' + count(s.n) + ' 笔平仓'),
     metric($('cost').value === 'net' ? '单笔平均净收益' : '单笔平均毛收益', signed(s.avg), '中位数 ' + signed(s.median), tone(s.avg)),
@@ -86,12 +87,14 @@ function renderStats(s) {
   const index = Number($('rule').value);
   const base = stats[0];
   const mode = index >= study.firstRound ? '事后探索 · ' : '';
-  const period = label('period') + ' · MA' + exit + ' 离场 · ' + label('cost');
+  const versionName = version === 'revised' ? '修正版' : '原版';
+  const period = versionName + ' · ' + label('period') + ' · MA' + exit + ' 离场 · ' + label('cost');
   $('compare-note').textContent = period + '。MA60 上行指高于 10 个交易日前。';
   $('sample-note').textContent = period + ' · ' + study.rules[index] + '。点击整行查看买卖过程。';
   const details = index === 0
-    ? '盈利交易平均赚 ' + pct(s.gain) + '，亏损交易平均亏 ' + pct(Math.abs(s.loss)) + '。'
-    : '对比原始规则，胜率变化 ' + ((s.rate - base.rate) * 100).toFixed(2) + ' 个百分点，单笔平均收益变化 ' + ((s.avg - base.avg) * 100).toFixed(2) + ' 个百分点。';
+    ? '同区间、同离场方式下，' + (version === 'revised' ? '原版' : '修正版') +
+      '胜率为 ' + pct(otherBase.rate) + '，单笔平均收益为 ' + signed(otherBase.avg) + '。'
+    : '对比本版基础条件，胜率变化 ' + ((s.rate - base.rate) * 100).toFixed(2) + ' 个百分点，单笔平均收益变化 ' + ((s.avg - base.avg) * 100).toFixed(2) + ' 个百分点。';
   $('summary').textContent = mode + study.rules[index] + '　' + details + '按每笔等权统计，未模拟账户资金分配。';
 }
 function chartBase(categories) {
@@ -143,7 +146,8 @@ function renderComparison() {
   const selected = Number($('rule').value);
   const fragment = document.createDocumentFragment();
   stats.forEach((s, index) => {
-    if (!expanded && ![0, 4, 5, 8, 15, 19, selected].includes(index)) return;
+    const featured = ['base', 'rising60', 'volume', 'near60', 'slope_near', 'slope_quiet'];
+    if (!expanded && index !== selected && !featured.includes(study.keys[index])) return;
     const tr = actionRow(() => {
       $('rule').value = index;
       render();
@@ -153,7 +157,7 @@ function renderComparison() {
     const title = element('td', study.rules[index]);
     if (index >= study.firstRound) title.append(element('span', '事后探索'));
     tr.append(title, element('td', count(s.n)), element('td', pct(s.rate)), element('td', signed(s.avg), tone(s.avg)),
-              element('td', signed(s.median), tone(s.median)), element('td', s.holding.toFixed(2) + ' 日'));
+              element('td', signed(s.median), tone(s.median)), element('td', s.n ? s.holding.toFixed(2) + ' 日' : '—'));
     fragment.append(tr);
   });
   $('compare-body').replaceChildren(fragment);
@@ -161,11 +165,12 @@ function renderComparison() {
 }
 function render() {
   pressed('exit', exit);
-  const candidates = study.records.map(trade).filter(dateAllowed);
+  const candidates = archive.records.map(trade).filter(dateAllowed);
   const closed = candidates.filter(r => r.result != null);
   stats = study.rules.map((_, i) => summarize(closed.filter(r => r.mask & (1 << i))));
   rows = candidates.filter(r => r.mask & (1 << Number($('rule').value)));
-  renderStats(stats[Number($('rule').value)]);
+  const otherVersion = version === 'revised' ? 'mask' : 'revised';
+  renderStats(stats[Number($('rule').value)], summarize(closed.filter(r => r[exit][otherVersion] & 1)));
   renderGraphs(rows.filter(r => r.result != null));
   renderComparison();
   const months = [...new Set(rows.map(r => r.signal.slice(0, 7)))].sort().reverse();
@@ -232,8 +237,8 @@ function renderPage() {
   $('download').disabled = !visible.length;
 }
 function download() {
-  const lines = [['代码','期末简称','金叉日','附加条件','离场线','买入日','买入价','收盘跌破日','卖出日','卖出价','持有交易日',label('cost') + '收益率(%)','状态','距MA60(%)','相对前5日均量(倍)']];
-  visible.forEach(r => lines.push([r.code, r.name, r.signal, study.rules[$('rule').value], 'MA' + exit, r.buy,
+  const lines = [['代码','期末简称','金叉日','版本','附加条件','离场线','买入日','买入价','收盘跌破日','卖出日','卖出价','持有交易日',label('cost') + '收益率(%)','状态','距MA60(%)','相对前5日均量(倍)']];
+  visible.forEach(r => lines.push([r.code, r.name, r.signal, version === 'revised' ? '修正版' : '原版', study.rules[$('rule').value], 'MA' + exit, r.buy,
     r.price?.toFixed(5), r.trigger, r.sell, r[exit]?.price?.toFixed(5), r.days, r.sell ? (100*r.result).toFixed(5) : '',
     r.reason || (r.sell ? '已平仓' : '期末持仓'), (r.gap * 100).toFixed(4), r.ratio]));
   function escapeCell(value) {
@@ -243,7 +248,7 @@ function download() {
   const csv = lines.map(line => line.map(escapeCell).join(',')).join('\r\n');
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob(['\ufeff', csv], {type: 'text/csv;charset=utf-8'}));
-  link.download = '金叉样本-MA' + exit + '-' + $('period').value + '.csv';
+  link.download = (version === 'revised' ? '修正版' : '原版') + '金叉样本-MA' + exit + '-' + $('period').value + '.csv';
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 3000);
 }
@@ -294,9 +299,12 @@ function explain(row, bars) {
     if (row.trigger) timeline.append(element('span', '跌破 ' + row.trigger));
     if (row.sell) timeline.append(element('span', '卖出 ' + row.sell + ' · ' + price(row[exit].price)));
   }
+  const alignment = version === 'revised'
+    ? '当日收盘、MA5、MA14、MA60、MA120、MA250、MA550 依次为 ' + [signal[2], ...signal.slice(6, 12)].map(price).join(' > ')
+    : '当日 MA14 / MA60 为 ' + price(signal[7]) + ' / ' + price(signal[8]) +
+      '，MA120、MA250、MA550 依次为 ' + signal.slice(9, 12).map(price).join(' > ');
   $('explain').textContent = '金叉前一天 MA14 / MA60 为 ' + price(previous[7]) + ' / ' + price(previous[8]) +
-    '，金叉当天为 ' + price(signal[7]) + ' / ' + price(signal[8]) + '。MA120 > MA250 > MA550 分别为 ' +
-    signal.slice(9, 12).map(price).join(' > ') + '。当日收盘偏离 MA60 ' + signed(row.gap) + '，成交量是前 5 日均量的 ' + row.ratio.toFixed(2) + ' 倍。';
+    '。' + alignment + '。当日收盘偏离 MA60 ' + signed(row.gap) + '，成交量是前 5 日均量的 ' + row.ratio.toFixed(2) + ' 倍。';
   let note = '当前只显示截至金叉日的行情。观察均线斜率、股价位置和成交量后，切换到完整交易查看结果。';
   if (reveal && row.reason) {
     note = row.reason === '待买' ? '这是样本截止日的金叉，下一交易日开盘价尚未纳入本次回测。' : row.reason + '，跳过此次买入。';
@@ -313,7 +321,7 @@ function explain(row, bars) {
     const other = exit === 5 ? 14 : 5;
     const leg = row[other];
     let comparison = '另一种离场规则在此时仍持有前一笔，跳过本次金叉。';
-    if (leg.mask & (1 << Number($('rule').value))) {
+    if (leg[version] & (1 << Number($('rule').value))) {
       const net = $('cost').value === 'net' ? (1 + leg.ret) * 0.99869 / 1.00081 - 1 : leg.ret;
       comparison = leg.sell ? '同一买点若改用 MA' + other + ' 离场，卖出日为 ' + leg.sell + '，收益率 ' + signed(net) + '。'
         : '若改用 MA' + other + ' 离场，期末仍持有。';
@@ -419,15 +427,40 @@ function preset(period, rule, state, sort) {
   $('sort').value = sort;
   filter();
 }
+function setVersion(next) {
+  version = next;
+  study = archive.versions[version];
+  pressed('version', version);
+  const revised = version === 'revised';
+  $('condition').textContent = revised
+    ? '收盘价 > MA5 > MA14 > MA60 > MA120 > MA250 > MA550'
+    : 'MA120 > MA250 > MA550';
+  $('condition-note').textContent = '前一日 MA14 ≤ MA60，金叉日 MA14 > MA60。' +
+    (revised ? '修正版共 4,174 个信号。' : '原版共 11,688 个信号。');
+  $('entry-rule').textContent = revised
+    ? '还需 MA60 > MA120 > MA250 > MA550，MA5 同时高于 MA14 和 MA60，收盘价高于 MA5。'
+    : '同时要求 MA120 > MA250 > MA550。';
+  $('early-note').textContent = revised
+    ? '已平仓的 4,133 笔交易中，983 笔买入当天收盘就低于 MA5，占 23.78%，平均亏损 2.84%。原版当天跌破的比例为 38.39%。'
+    : '原版有 38.39% 的已平仓交易在买入当天收盘跌破 MA5，这组平均亏损 1.90%。';
+  $('best-note').textContent = revised
+    ? 'MA14 离场的单笔平均净收益为 +0.90%，中位数为 −2.25%。去掉盈利最高的 10 笔后均值为 +0.46%，单独剔除 2026 年 4 月发出的信号后为 −0.29%。'
+    : '原版 MA14 离场的单笔平均净收益为 +0.17%。剔除盈利最高的 10 笔后为 −0.01%，单独剔除 2026 年 4 月发出的信号后为 −0.44%。';
+  $('example-note').textContent = revised
+    ? '若再要求 MA60 高于 10 个交易日前，MA14 离场胜率从 31.69% 升至 32.59%，单笔平均净收益为 +1.27%。前一年为 −0.67%，后一年为 +2.81%，收益集中在后一年。'
+    : '要求 MA60 高于 10 个交易日前，再要求收盘距 MA60 不超过 3%，配合 MA5 离场，胜率升至 35.71%。后一年单笔平均净收益为 −0.01%。';
+  $('rule').replaceChildren(...study.rules.map((name,i) =>
+    new Option((i >= study.firstRound ? '探索 · ' : '') + name, i)));
+  render();
+}
 async function init() {
   if (location.protocol === 'file:') {
     for (const link of document.querySelectorAll('header a[href="../../"]')) {
       link.href = 'https://gg1839587690-lab.github.io/stock-screener-pages/';
     }
   }
-  study = await decode(window.studyPayload);
+  archive = await decode(window.studyPayload);
   delete window.studyPayload;
-  study.rules.forEach((name,i) => $('rule').add(new Option((i >= study.firstRound ? '探索 · ' : '') + name, i)));
   $('report').hidden = false;
   monthsChart = echarts.init($('months'));
   histChart = echarts.init($('hist'));
@@ -441,12 +474,17 @@ async function init() {
     $('samples').scrollIntoView();
   });
   for (const btn of $('exit').children) btn.onclick = () => { exit = Number(btn.dataset.period); render(); };
+  for (const btn of $('version').children) btn.onclick = () => setVersion(btn.dataset.version);
   for (const id of ['rule','cost','period']) $(id).onchange = render;
   for (const id of ['sort','month','state']) $(id).onchange = filter;
   $('query').oninput = filter;
   $('clear').onclick = clearSearch;
   $('reset').onclick = () => preset(5,0,'all','date');
-  $('example').onclick = () => { preset(5,15,'all','date'); $('overview').scrollIntoView(); };
+  $('example').onclick = () => {
+    const revised = version === 'revised';
+    preset(revised ? 14 : 5, study.keys.indexOf(revised ? 'rising60' : 'slope_near'), 'all', 'date');
+    $('overview').scrollIntoView();
+  };
   $('best').onclick = () => { preset(14,0,'gain','desc'); $('samples').scrollIntoView(); };
   $('early').onclick = () => { preset(5,0,'early','date'); $('samples').scrollIntoView(); };
   $('expand').onclick = () => { expanded = !expanded; renderComparison(); };
@@ -458,7 +496,7 @@ async function init() {
   for (const btn of $('view').children) btn.onclick = () => { reveal = btn.dataset.view === 'all'; openTrade(currentIndex); };
   $('prior').onclick = () => openTrade(currentIndex-1);
   $('later').onclick = () => openTrade(currentIndex+1);
-  render();
+  setVersion('revised');
   $('loading').hidden = true;
 }
 init().catch(error => {
