@@ -30,6 +30,31 @@ const fields = [
 const comparisons = [[[], '不加条件'],[['rs','atr'],'相对强度 + 真实波幅'],...Object.keys(factors).map(k=>[[k],factors[k][0]])];
 let historyData,watch,templates,backtest=[],recent=[],visible=[],page=0,tab='watch',selected=new Set();
 let twoYears,fiveYears,years=2,periods=[],changing=false;
+let riskDays;
+function boardLabel(){
+  return ['沪深主板',$('star').checked?'科创板':'',$('gem').checked?'创业板':''].filter(Boolean).join('、');
+}
+function inUniverse(r){
+  const code=r.symbol.slice(2);
+  if(r.symbol.startsWith('bj')||code.startsWith('92')||/ST/i.test(r.name.replace(/\s/g,''))||
+     r.signalST||riskDays.has(r.symbol+'/'+r.day))return false;
+  if(code.startsWith('688'))return $('star').checked;
+  if(/^30[012]/.test(code))return $('gem').checked;
+  return true;
+}
+function saveOptions(){
+  if(location.protocol==='file:')return;
+  const url=new URL(location.href);
+  url.searchParams.set('years',years);
+  for(const key of ['star','gem']){
+    if($(key).checked)url.searchParams.delete(key);
+    else url.searchParams.set(key,'0');
+  }
+  const preset=presets.findIndex(([,g,k])=>Number($('gate').value)===g&&same(k));
+  if(preset>=0)url.searchParams.set('preset',['base','shape','high','strict','active','strong'][preset]);
+  else url.searchParams.delete('preset');
+  history.replaceState(null,'',url);
+}
 const pageSize=12;
 const input = i => $('f'+i);
 const same = keys => keys.length === selected.size && keys.every(k=>selected.has(k)) && fields.every((_,i)=>input(i).value==='');
@@ -78,11 +103,7 @@ async function chooseYears(value){
     buildPeriods();
     update();
     setTab('history');
-    if(location.protocol!=='file:'){
-      const url=new URL(location.href);
-      url.searchParams.set('years',years);
-      history.replaceState(null,'',url);
-    }
+    saveOptions();
   }catch(error){
     status.textContent='未能加载所选周期，当前显示近'+years+'年。请重新点击周期按钮。';
     console.error(error);
@@ -134,15 +155,15 @@ function update() {
   buttons('presets','preset',presets.findIndex(([,g,k])=>level===g&&same(k)));
   for (const el of $('chips').children) el.setAttribute('aria-pressed',String(selected.has(el.dataset.key)));
   const period=periods.find(p=>p.value===$('period').value);
-  const universe=historyData.records.filter(r=>!r.example);
+  const universe=historyData.records.filter(r=>!r.example&&inUniverse(r));
   const base=universe.filter(period.match);
   yearTable(universe.filter(r=>gate(r,level)&&extra(r)),period);
   const group=base.filter(r=>gate(r,level));
   backtest=group.filter(extra);
-  recent=watch.records.filter(r=>gate(r,level)&&extra(r));
+  recent=watch.records.filter(r=>inUniverse(r)&&gate(r,level)&&extra(r));
   const s=stats(backtest),b=stats(base),other=stats(base.filter(extra)),later=stats(backtest.filter(after));
   const metric=(title,v,sub)=>`<div>${title}<strong>${v}</strong><small>${sub}</small></div>`;
-  $('dates').innerHTML=`<b>近${years}年回测　${period.start} — ${period.end}${period.value==='before'?'　·　已满十日':''}</b><span>已排除 7 只模板股　·　按信号计</span>`;
+  $('dates').innerHTML=`<b>近${years}年回测　${period.start} — ${period.end}${period.value==='before'?'　·　已满十日':''}</b><span>${boardLabel()}　·　已排除 7 只模板股　·　按信号计</span>`;
   $('metrics').innerHTML=[
     metric('十日内触及净 +10%',pct(s.rate),`${s.k} / ${num(s.n)} 笔 · 第 2 至 10 日`),
     metric('第十日收盘净收益 ≥10%',pct(share(s.end,s.n)),`${s.end} / ${num(s.n)} 笔 · 未提前卖出`),
@@ -221,7 +242,7 @@ function download() {
   const body=lines.map(row=>row.map(v=>'"'+(typeof v==='string'&&/^[=+@\-\t\r]/.test(v)?"'":"")+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n');
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob(['\ufeff',body],{type:'text/csv;charset=utf-8'}));
-  a.download='金叉形态_'+(tab==='watch'?watch.end:'近'+years+'年_'+$('period').selectedOptions[0].text)+'.csv';a.click();
+  a.download='金叉形态_'+(tab==='watch'?watch.end:'近'+years+'年_'+$('period').selectedOptions[0].text)+'_'+boardLabel()+'.csv';a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 const groups=new Map();
@@ -362,6 +383,13 @@ function onRow(id,callback){
 async function init(){
   if(location.protocol==='file:') document.querySelectorAll('header a[href="../../"]').forEach(a=>a.href='https://gg1839587690-lab.github.io/stock-screener-pages/');
   [historyData,watch]=await Promise.all([decode(window.shapeHistory),decode(window.shapeWatch)]);
+  if(!Array.isArray(window.shapeSTDays))throw new Error('ST 历史记录未加载');
+  riskDays=new Set(window.shapeSTDays);
+  const options=new URLSearchParams(location.search);
+  for(const key of ['star','gem']){
+    $(key).checked=options.get(key)!=='0';
+    $(key).onchange=()=>{update();saveOptions();};
+  }
   twoYears=historyData;
   buildPeriods();
   $('years').onclick=e=>{if(e.target.dataset.years)chooseYears(Number(e.target.dataset.years));};
@@ -373,7 +401,7 @@ async function init(){
   templates=historyData.refs.map(t=>({...historyData.records.find(r=>r.symbol===t.symbol&&r.day===t.day),...t}));
   cards();
   $('presets').innerHTML=presets.map(([n],i)=>`<button data-preset="${i}">${n}</button>`).join('');
-  $('presets').onclick=e=>{const p=presets[e.target.dataset.preset];if(p)activate(p[2],p[1]);};
+  $('presets').onclick=e=>{const p=presets[e.target.dataset.preset];if(p){activate(p[2],p[1]);saveOptions();}};
   $('chips').innerHTML=Object.entries(factors).map(([k,[name]])=>`<button data-key="${k}">${name}</button>`).join('');
   $('chips').onclick=e=>{
     const k=e.target.dataset.key;if(!k)return;
@@ -384,7 +412,7 @@ async function init(){
   $('fields').oninput=update;
   $('period').onchange=()=>{update();setTab('history');};
   $('gate').onchange=update;
-  $('reset').onclick=()=>{$('period').value='all';$('order').value='day';activate([],80);setTab('watch');};
+  $('reset').onclick=()=>{$('star').checked=$('gem').checked=true;$('period').value='all';$('order').value='day';activate([],80);setTab('watch');saveOptions();};
   $('latest').onclick=$('goWatch').onclick=()=>{setTab('watch');$('list').scrollIntoView();};
   $('tabs').onclick=e=>{if(e.target.dataset.tab)setTab(e.target.dataset.tab);};
   $('day').onchange=$('outcome').onchange=$('order').onchange=$('query').oninput=filterList;
@@ -407,11 +435,10 @@ async function init(){
   };
   window.addEventListener('resize',()=>{if($('detail').open){quotes?.resize();paths?.resize();}});
   $('loading').hidden=true;$('report').hidden=false;
-  const preset = new URLSearchParams(location.search).get('preset');
-  if(preset==='strong')activate(['rs','atr'],80);
-  else if(preset==='strict')activate([],85);
+  const preset = presets[['base','shape','high','strict','active','strong'].indexOf(options.get('preset'))];
+  if(preset)activate(preset[2],preset[1]);
   else update();
-  const requested=new URLSearchParams(location.search).get('years');
+  const requested=options.get('years');
   if(['2','5'].includes(requested))await chooseYears(Number(requested));
 }
 init().catch(error=>{$('loading').hidden=false;$('loading').textContent='样本读取失败，请刷新页面或使用新版 Chrome、Edge、Safari。';console.error(error);});

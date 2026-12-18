@@ -5,11 +5,12 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>金叉形态选股 · 均线研究室</title>
   <link rel="stylesheet" href="../swing/study.css?v=2">
-  <link rel="stylesheet" href="shape.css?v=2">
+  <link rel="stylesheet" href="shape.css?v=3">
   <script defer src="../vendor/echarts.min.js"></script>
   <script defer src="history.js?v=1"></script>
+  <script defer src="st-days.js?v=1"></script>
   <script defer src="watch.js"></script>
-  <script defer src="shape.js?v=2"></script>
+  <script defer src="shape.js?v=3"></script>
 </head>
 <body>
 <header><nav>
@@ -19,7 +20,7 @@
 </nav></header>
 <main id="top">
   <div class="heading row">
-    <div><p class="eyebrow">沪深北 A 股　/　MA14 上穿 MA60　/　形态与动量</p>
+    <div><p class="eyebrow">沪深 A 股　/　MA14 上穿 MA60　/　形态与动量</p>
       <h1>金叉形态选股</h1>
       <p>金叉日收盘确认，次日开盘模拟买入。观察十个交易日内净收益能否触及 10%。</p>
     </div>
@@ -45,6 +46,13 @@
           <a href="#rules" class="link">如何计算相似度？</a>
         </div>
         <p id="period-status" role="status"></p>
+        <div id="universe" role="group" aria-label="选股范围">
+          <strong>选股范围</strong>
+          <span class="fixed">沪深主板</span>
+          <label><input id="star" type="checkbox" checked>科创板（688）</label>
+          <label><input id="gem" type="checkbox" checked>创业板（300、301、302）</label>
+          <span class="omitted">已剔除 ST、*ST 和北交所（92）</span>
+        </div>
         <div id="chips"></div>
         <details id="custom"><summary>更多条件 · 涨速、振幅、回撤与量能</summary>
           <div id="fields"></div>
@@ -115,7 +123,9 @@
           <p>两组回测共用 2026-12-16 的截止日、期末股票池和交易规则。近2年始于 2024-12-17，共 485 个交易日。近5年始于 2021-12-17，共 1,211 个交易日，包含近2年的全部信号。历史行情提前取数用于计算 MA550，只允许已有 550 根有效日线的股票参与。更早三年的信号也使用同一组事后选定的模板。</p>
           <p>近期跟踪随收盘选股更新，展示最近 30 个交易日，使用系统缓存的前复权行情。免费行情源与复权精度差异可能影响临界值。</p>
           <p>买入日为第 1 日，按次日开盘价加 0.081% 成本买入。遵守 A 股 T+1，第 2 至第 10 日任一日最高价扣除 0.131% 卖出成本后达到净收益 10%，计为触及。第十日收盘净收益独立计算，假定一直持有。这里没有使用原回测的 MA5 或 MA14 跌破离场规则。</p>
-          <p>按信号计数，允许持仓重叠。次日开盘涨停按板块 10%、20%、30% 近似剔除。缺行情和未满十日的信号不计入分母。未模拟实际挂单、跌停卖不出、最低佣金或历史 ST 状态。触及目标不能保证成交。历史区间使用新浪前复权日线与期末股票池，有幸存者偏差，未引入历史热点和龙虎榜。</p>
+          <p>固定排除北交所和 92 开头的股票。回测还排除期末简称或金叉日为 ST、*ST 的股票。深市按深交所证券简称变更记录还原，沪市根据新浪曾用名和金叉日前后的上交所公告简称核对，遇到变化再查正式生效日。历史标记可能有遗漏。期末简称筛选包含事后信息，可能影响回测结果。近期跟踪使用收盘快照里的股票简称。</p>
+          <p>科创板与创业板可独立勾选，同时取消则仅看沪深主板。板块范围同步作用于回测、条件对比和近期跟踪。RS20 沿用原全市场研究池排名，切换板块后保持不变。八张模板用于对照，不随板块筛选变化。</p>
+          <p>按信号计数，允许持仓重叠。次日开盘涨停按板块 10%、20% 近似剔除。缺行情和未满十日的信号不计入分母。未模拟实际挂单、跌停卖不出或最低佣金。触及目标不能保证成交。历史区间使用新浪前复权日线与期末股票池，有幸存者偏差，未引入历史热点和龙虎榜。</p>
           <p>模板经过事后挑选，整段历史共用八个模板，早期信号属于回看。2026 年 5 月起已晚于最后一张模板，但指标也在同一批数据上比较过，这一段只能做分期检查。区间估计使用 Wilson 95% 区间，未校正同日聚集、持仓重叠和多次尝试，实际不确定性可能更大。</p>
         </details>
       </div>
