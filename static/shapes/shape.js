@@ -1,0 +1,334 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (v,dec=1) => Number.isFinite(v) ? v.toFixed(dec) : '—';
+const pct = (v,dec=1) => Number.isFinite(v) ? fmt(v,dec)+'%' : '—';
+const signed = v => Number.isFinite(v) ? (v>0?'+':'') + pct(v,2) : '—';
+const color = v => v>0?'up':v<0?'down':'';
+const finished = r => r.state==='已满十日';
+const countIf = (rows,fn) => rows.filter(fn).length;
+const share = (k,n) => n ? 100*k/n : null;
+const after = r => r.day>'2026-04-30';
+const num = n => n.toLocaleString('zh-CN');
+const presets = [
+  ['基础金叉',-1,[]],['严格结构',0,[]],['高相似',80,[]],['极高相似',85,[]],
+  ['强势波动',0,['rs','atr']],['高相似 + 强势',80,['rs','atr']]
+];
+const factors = {
+  rs:['RS20 ≥ 80',r=>r.rs>=80], atr:['ATR14% ≥ 4%',r=>r.atr>=4],
+  er:['趋势效率 ≥ 0.5',r=>r.er>=0.5], cmf:['CMF10 ≥ 0.15',r=>r.cmf>=.15],
+  upvol:['上涨量占比 ≥ 65%',r=>r.upvol>=65], recentVol:['三日量比 ≥ 1.5',r=>r.recentVol>=1.5],
+  high:['突破 55 日前高',r=>r.high55>0], flat:['五日无回撤',r=>r.dd5===0],
+  r5:['五日涨幅 ≥ 5%',r=>r.r5>=5], r10:['十日涨幅 ≥ 10%',r=>r.r10>=10]
+};
+const fields = [
+  ['r3','三日涨幅 ≥ %'],['r5','五日涨幅 ≥ %'],['r10','十日涨幅 ≥ %'],
+  ['amplitude','十日振幅 ≥ %'],['amplitude','十日振幅 ≤ %',true],
+  ['dd5','五日回撤 ≤ %',true],['dd10','十日回撤 ≤ %',true],
+  ['speed','MA5 三日升幅 ≥ %'],['volume','十日均量倍数 ≥'],['rs','RS20 ≥'],['atr','ATR14% ≥ %']
+];
+const comparisons = [[[], '不加条件'],[['rs','atr'],'相对强度 + 真实波幅'],...Object.keys(factors).map(k=>[[k],factors[k][0]])];
+let historyData,watch,templates,backtest=[],recent=[],visible=[],page=0,tab='watch',selected=new Set();
+const pageSize=12;
+const input = i => $('f'+i);
+const same = keys => keys.length === selected.size && keys.every(k=>selected.has(k)) && fields.every((_,i)=>input(i).value==='');
+const gate = (r,threshold) => threshold<0 || (r.passed && r.score>=threshold);
+const pass = (r,keys) => keys.every(k=>factors[k][1](r));
+const range = r => $('period').value==='all' || ($('period').value==='after' ? after(r) : r.end<='2026-04-30' && finished(r));
+async function decode(encoded) {
+  const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
+}
+function stats(rows) {
+  const d=rows.filter(finished),n=d.length,k=countIf(d,r=>r.hit),z=1.96;
+  const sorted=d.map(r=>r.close10).sort((a,b)=>a-b);
+  const median=n ? (sorted[Math.floor((n-1)/2)]+sorted[Math.floor(n/2)])/2 : null;
+  const p=k/n, mid=(p+z*z/(2*n))/(1+z*z/n),err=z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n))/(1+z*z/n);
+  return {n,k,rate:share(k,n),end:countIf(d,r=>r.close10>=10),risk:countIf(d,r=>r.adverse<=-10),
+    mean:n?sorted.reduce((a,b)=>a+b,0)/n:null,median,days:new Set(d.map(r=>r.day)).size,
+    ci:n?pct(100*(mid-err))+' – '+pct(100*(mid+err)):'—'};
+}
+function buttons(id, key, value) {
+  for(const el of $(id).querySelectorAll('button')) el.setAttribute('aria-pressed',String(String(value)===el.dataset[key]));
+}
+function activate(keys,level) {
+  if (level!=null) $('gate').value=String(level);
+  selected=new Set(keys);
+  fields.forEach((_,i)=>input(i).value='');
+  update();
+}
+function update() {
+  const level=Number($('gate').value),keys=[...selected];
+  const more=fields.map(([key,,max],i)=>[key,max,input(i).valueAsNumber]).filter(a=>Number.isFinite(a[2]));
+  const extra=r=>pass(r,keys)&&more.every(([key,max,val])=>max?r[key]<=val:r[key]>=val);
+  buttons('presets','preset',presets.findIndex(([,g,k])=>level===g&&same(k)));
+  for (const el of $('chips').children) el.setAttribute('aria-pressed',String(selected.has(el.dataset.key)));
+  const base=historyData.records.filter(r=>!r.example&&range(r));
+  const group=base.filter(r=>gate(r,level));
+  backtest=group.filter(extra);
+  recent=watch.records.filter(r=>gate(r,level)&&extra(r));
+  const s=stats(backtest),b=stats(base),other=stats(base.filter(extra)),later=stats(backtest.filter(after));
+  const metric=(title,v,sub)=>`<div>${title}<strong>${v}</strong><small>${sub}</small></div>`;
+  $('dates').innerHTML=`<b>历史回测　${historyData.start} — ${historyData.end}　·　${$('period').selectedOptions[0].text}</b><span>已排除 7 只模板股　·　按信号计</span>`;
+  $('metrics').innerHTML=[
+    metric('十日内触及净 +10%',pct(s.rate),`${s.k} / ${num(s.n)} 笔 · 第 2 至 10 日`),
+    metric('第十日收盘净收益 ≥10%',pct(share(s.end,s.n)),`${s.end} / ${num(s.n)} 笔 · 未提前卖出`),
+    metric('第十日净收益中位数',signed(s.median),'平均 '+signed(s.mean)),
+    metric('期间曾浮亏 ≥10%',pct(share(s.risk,s.n)),`${s.risk} / ${num(s.n)} 笔 · 含买入日`)
+  ].join('');
+  const evidence=[
+    `同区间基础金叉触及率 <b>${pct(b.rate)}</b>（${b.k}/${num(b.n)}）`,
+    (keys.length||more.length) && level>=0 ? `仅加所选附加条件、去掉形态限制为 <b>${pct(other.rate)}</b>（${other.k}/${num(other.n)}）`:'',
+    $('period').value==='all'?`2026 年 5 月起本方案为 <b>${pct(later.rate)}</b>（${later.k}/${later.n}）`:''
+  ].filter(Boolean).join('，');
+  $('summary').innerHTML=`<div>${evidence}。</div><div>共 ${num(backtest.length)} 个信号，${backtest.length-s.n} 个不计入统计，有效信号分布在 ${s.days} 天。触及率 95% 参考区间为 ${s.ci}。${s.n<50?'<b class="warning">样本偏少，请谨慎解读。</b>':''}</div>`;
+  const today=countIf(recent,r=>r.day===watch.end);
+  $('latest').textContent=`${watch.end.slice(5)} 入选 ${today} 只　·　近 30 日 ${recent.length} 次　↘`;
+  $('latest').disabled=false;
+  const first=stats(group);
+  const strong=stats(group.filter(r=>pass(r,['rs','atr'])));
+  const vs=stats(base.filter(r=>pass(r,['rs','atr'])));
+  $('insight').textContent='在当前形态门槛下，同时要求 RS20 ≥ 80 且 ATR14% ≥ 4%，触及率从 '+pct(first.rate)+' 变为 '+pct(strong.rate)+'（'+strong.k+'/'+strong.n+'），期间曾浮亏至少 10% 的比例从 '+pct(share(first.risk,first.n))+' 变为 '+pct(share(strong.risk,strong.n))+'。只在基础金叉上加这两项，触及率为 '+pct(vs.rate)+'（'+vs.k+'/'+vs.n+'）。比较时请同时看样本量和下行风险。';
+  $('compare').querySelector('tbody').innerHTML=comparisons.map(([k,label],i)=>{
+    const v=stats(group.filter(r=>pass(r,k))),diff=v.n?v.rate-first.rate:null;
+    return `<tr data-index="${i}" tabindex="0" class="${same(k)?'active':''}"><td>${label}</td><td>${v.n} / ${first.n-v.n}</td><td>${v.k} / ${v.n}</td>
+      <td><div class="bar"><i style="--rate:${v.rate||0}%"></i><b>${pct(v.rate)}</b></div></td>
+      <td class="${color(diff)}">${diff>0?'+':''}${fmt(diff)}</td><td>${pct(share(v.end,v.n))}</td><td>${signed(v.median)}</td><td>${pct(share(v.risk,v.n))}</td></tr>`;
+  }).join('');
+  rebuildDates();
+}
+function setTab(value) {
+  tab=value;
+  buttons('tabs','tab',value);
+  $('query').value=$('outcome').value=$('day').value='';
+  rebuildDates();
+}
+function rebuildDates() {
+  const live=tab==='watch', rows=live?recent:backtest,days=live?[...watch.days].reverse():[...new Set(rows.map(r=>r.day.slice(0,7)))].sort().reverse();
+  const chosen=$('day').value,counts={};
+  for(const r of rows){ const key=live?r.day:r.day.slice(0,7); counts[key]=(counts[key]||0)+1; }
+  $('day').innerHTML='<option value="">'+(live?'近 30 个交易日':'所有月份')+'</option>'+days.map(d=>`<option value="${d}">${d} · ${counts[d]||0} 笔</option>`).join('');
+  if(days.includes(chosen)) $('day').value=chosen;
+  $('coverage').textContent=live?`截至 ${watch.end}，最新行情 ${watch.fresh}/${watch.total} 只，${watch.eligible} 只满 550 根日线。跟踪名单保留模板股，独立于回测区间。`:
+    '已排除模板股。下方日期、状态和搜索只筛选列表，不改变上方统计。';
+  filterList();
+}
+function filterList() {
+  const query=$('query').value.trim().toLowerCase(),state=$('outcome').value,order=$('order').value;
+  visible=(tab==='watch'?recent:backtest).filter(r=>r.day.startsWith($('day').value)&&
+    (r.symbol+r.name).toLowerCase().includes(query) && (!state || (state==='ok'?finished(r)&&r.hit:state==='miss'?finished(r)&&!r.hit:state==='loss'?finished(r)&&r.close10<0:!finished(r))));
+  visible.sort((a,b)=>{
+    const delta=order==='day'?0:order==='worst'?(a.close10??Infinity)-(b.close10??Infinity):(b[order]??-Infinity)-(a[order]??-Infinity);
+    return delta||b.day.localeCompare(a.day)||(b.score||0)-(a.score||0);
+  });
+  page=0; drawList();
+}
+function outcome(r) {
+  if(finished(r))return r.hit?'第 '+r.hit+' 日触及':'未触及';
+  if(r.state==='观察中')return r.hit?'已触及 · 观察中':'观察中 · '+r.elapsed+' 日';
+  return r.state;
+}
+function drawList() {
+  const pages=Math.max(1,Math.ceil(visible.length/pageSize)),start=page*pageSize;
+  $('signals').querySelector('tbody').innerHTML=visible.slice(start,start+pageSize).map((r,i)=>
+    `<tr tabindex="0" data-index="${start+i}"><td>${esc(r.name)}<small>${r.symbol.slice(2)}</small></td><td>${r.day}</td><td><b>${fmt(r.score)}</b></td>
+    <td>${r.passed?templates[r.nearest].name:'—'}</td><td>${fmt(r.rs)}</td><td>${pct(r.atr,2)}</td>
+    <td class="${color(r.r5)}">${signed(r.r5)}</td><td>${pct(r.dd10,2)}</td><td>${r.hit?'<em>'+outcome(r)+'</em>':outcome(r)}</td>
+    <td class="${color(r.maximum)}">${signed(r.maximum)}</td><td class="${color(r.close10)}">${signed(r.close10)}</td></tr>`).join('');
+  $('empty').hidden=!!visible.length;
+  $('empty').textContent='当前条件与日期下没有匹配记录。可调整形态门槛、日期或附加条件。';
+  $('count').textContent=`共 ${visible.length} 笔　·　${countIf(visible,finished)} 笔已满十日`;
+  $('page').textContent=(page+1)+' / '+pages;
+  $('prev').disabled=page===0; $('next').disabled=page+1===pages;
+  $('csv').disabled=!visible.length;
+}
+function download() {
+  const lines=[['代码','名称','金叉日','形态分','模板','RS20','ATR14%','ER10','CMF10','上涨量占比%','三日量比','3日涨幅%','5日涨幅%','10日涨幅%','10日振幅%','5日回撤%','10日回撤%','MA40距MA60%','状态','次日开盘','目标价','首次触及日','最高净收益%','第十日净收益%','期间相对买价最低%']];
+  for(const r of visible) lines.push([r.symbol,r.name,r.day,r.score,r.passed?templates[r.nearest].name:'',r.rs,r.atr,r.er,r.cmf,r.upvol,r.recentVol,r.r3,r.r5,r.r10,r.amplitude,r.dd5,r.dd10,r.gap,outcome(r),r.buy,r.target,r.hitDate,r.maximum,r.close10,r.adverse]);
+  const body=lines.map(row=>row.map(v=>'"'+(typeof v==='string'&&/^[=+@\-\t\r]/.test(v)?"'":"")+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob(['\ufeff',body],{type:'text/csv;charset=utf-8'}));
+  a.download='金叉形态_'+(tab==='watch'?watch.end:'两年回测')+'.csv';a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+const groups=new Map();
+let quotes,paths,currentList=[],currentIndex=0,reveal=false,requestId=0;
+const maDays=[5,14,40,60,120,250,550];
+async function barsFor(r) {
+  if(r.bars)return r.bars;
+  const id=r.chart%64, key='shapeBars'+id;
+  if(!groups.has(id)){
+    const script=document.createElement('script');
+    const loaded=new Promise((ok,fail)=>{
+      script.onload=()=>ok(decode(window[key]));
+      script.onerror=()=>fail(new Error('无法加载 K 线'));
+    });
+    groups.set(id,loaded);
+    script.src='bars-'+id+'.js?v=1';
+    document.head.append(script);
+    loaded.catch(()=>groups.delete(id));
+  }
+  return (await groups.get(id))[r.chart];
+}
+function drawChart(r,all) {
+  const bars=all.filter(b=>b[0]<=r.day || (reveal&&(!r.end||b[0]<=r.end)));
+  const dates=bars.map(b=>b[0]),colors=['#f1f3f6','#f7cc51','#df82fa','#54d7ed','#ed9851','#91b2ff','#a7e678'];
+  const axis={type:'category',data:dates,axisLabel:{color:'#9eb3c7',fontSize:10,formatter:v=>v.slice(5)},axisLine:{lineStyle:{color:'#42546a'}},axisTick:{show:false}};
+  const flags=[[r.day,'金叉','#eec450']];
+  if(reveal&&r.buyDate)flags.push([r.buyDate,'买入','#80c4ff']);
+  if(reveal&&r.hitDate)flags.push([r.hitDate,'触及','#f88582']);
+  const marks=[{xAxis:r.day,lineStyle:{color:'#eec450',width:1,type:'dashed',opacity:.72}}];
+  if(reveal&&r.target)marks.push({yAxis:r.target,lineStyle:{color:'#f88b85',type:'dashed',opacity:.72,width:1}});
+  quotes.setOption({
+    animation:false,backgroundColor:'#111b26',color:colors,
+    legend:{data:maDays.map(n=>'MA'+n),selected:{MA120:false,MA250:false,MA550:false},top:8,itemWidth:12,itemHeight:6,itemGap:9,textStyle:{color:'#dce5ee',fontSize:11}},
+    axisPointer:{link:[{xAxisIndex:'all'}]},
+    tooltip:{trigger:'axis',confine:true,axisPointer:{type:'cross'},renderMode:'richText',backgroundColor:'#132032ed',borderColor:'#384860',textStyle:{color:'#fff',fontSize:12},
+      formatter:args=>{
+        const b=bars[args[0].dataIndex];
+        return [b[0]+'　'+flags.filter(f=>f[0]===b[0]).map(f=>f[1]).join(' '),
+          '开 '+fmt(b[1],3)+'  收 '+fmt(b[2],3),'高 '+fmt(b[3],3)+'  低 '+fmt(b[4],3),
+          '成交量 '+num(Math.round(b[5]))+' 手',...maDays.map((n,i)=>'MA'+n+'    '+fmt(b[6+i],3))].join('\n');
+      }},
+    grid:[{top:58,left:50,right:16,height:'52%'},{left:50,right:16,top:'71%',height:'15%'}],
+    xAxis:[{...axis,axisLabel:{show:false}},{...axis,gridIndex:1}],
+    yAxis:[{scale:true,axisLabel:{color:'#b5c3cf',fontSize:10},splitLine:{lineStyle:{color:'#293744'}}},
+      {gridIndex:1,splitNumber:2,axisLabel:{color:'#a4b2c3',fontSize:10,formatter:v=>fmt(v/1e4)+'万'},splitLine:{show:false}}],
+    dataZoom:[{type:'inside',xAxisIndex:[0,1],minValueSpan:8},{type:'slider',xAxisIndex:[0,1],bottom:4,height:15,showDetail:false,brushSelect:false,borderColor:'#34475b'}],
+    series:[{type:'candlestick',name:'日线',data:bars.map(b=>[b[1],b[2],b[4],b[3]]),
+      itemStyle:{color:'#f16962',color0:'#25bc90',borderColor:'#f16962',borderColor0:'#25bc90'},
+      markLine:{symbol:'none',silent:true,label:{show:false},data:marks},
+      markPoint:{symbol:'triangle',symbolSize:9,silent:true,label:{show:false},
+        data:flags.slice(1).filter(f=>dates.includes(f[0])).map(([d,name,c])=>{
+          const up=name==='买入';
+          return {coord:[d,bars[dates.indexOf(d)][up?4:3]],symbolRotate:up?0:180,symbolOffset:[0,up?8:-8],itemStyle:{color:c}};
+        })}},
+      ...maDays.map((n,j)=>({name:'MA'+n,type:'line',symbol:'none',lineStyle:{color:colors[j],width:1.25},itemStyle:{color:colors[j]},data:bars.map(b=>b[6+j])})),
+      {type:'bar',name:'成交量',xAxisIndex:1,yAxisIndex:1,data:bars.map(b=>({value:b[5],itemStyle:{color:b[2]>=b[1]?'#f16962':'#25bc90'}}))}
+    ]},true);
+}
+function comparePath() {
+  const r=currentList[currentIndex];
+  if(!r?.passed)return;
+  const i=Number($('ref').value),ref=templates[i],path=r.bars.filter(b=>b[0]<=r.day).slice(-16);
+  const normalized=path.map(b=>Number(((b[2]/path.at(-1)[2]-1)*100).toFixed(2)));
+  $('refNote').textContent='与 '+ref.name+' 相似度 '+fmt(r.scores[i])+' 分。金叉日收盘设为 0%，向前对齐 15 个交易日。';
+  if(!paths) paths=echarts.init($('paths'));
+  paths.resize();
+  paths.setOption({animation:false,color:['#007568','#d58f37'],grid:{top:42,bottom:26,left:50,right:24},
+    tooltip:{trigger:'axis',confine:true,renderMode:'richText',valueFormatter:v=>v+'%'},
+    legend:{top:5},xAxis:{type:'category',data:normalized.map((v,j)=>j===15?'金叉':'前'+(15-j)+'日'),axisLabel:{fontSize:10}},
+    yAxis:{type:'value',axisLabel:{formatter:'{value}%'},splitLine:{lineStyle:{color:'#e4eceb'}}},
+    series:[{name:'当前 · '+r.name,type:'line',data:normalized,symbolSize:4},
+      {name:'模板 · '+ref.name,type:'line',data:ref.features.path.map(v=>Number(v.toFixed(2))),lineStyle:{type:'dashed'},symbolSize:4}]},true);
+}
+async function show(index,list=currentList) {
+  const token=++requestId;
+  currentList=list;currentIndex=index;
+  const r=list[index],isTemplate=list===templates;
+  $('stock').textContent=r.name+'　'+r.symbol.slice(2);
+  $('stockInfo').textContent=r.day+' 金叉　·　'+(isTemplate?'形态模板':r.passed?'最接近 '+templates[r.nearest].name+'　'+fmt(r.score)+' 分':'基础金叉 · 未通过严格结构');
+  $('back').disabled=!index;$('forward').disabled=index===list.length-1;
+  $('reference').hidden=true;
+  $('note').textContent='';
+  if(!$('detail').open)$('detail').showModal();
+  $('detail').scrollTop=0;
+  if(!quotes)quotes=echarts.init($('kline'));
+  quotes.clear();quotes.resize();
+  $('timeline').textContent='正在读取 K 线…';
+  $('features').innerHTML='';
+  buttons('mode','future',reveal?1:0);
+  try{
+    const bars=await barsFor(r);
+    if(token!==requestId)return;
+    r.bars=bars;
+    const labels=['金色虚线 · '+r.day+' 金叉'];
+    if(reveal){
+      if(r.buy)labels.push('蓝色 ▲ '+r.buyDate+' 开盘 '+fmt(r.buy,3));
+      if(r.target)labels.push('红色虚线 · 目标 '+fmt(r.target,3));
+      labels.push(outcome(r)+(r.hit?' '+r.hitDate:''));
+      if(r.current!=null)labels.push((finished(r)?'第十日':'最近')+'收盘净收益 '+signed(r.current));
+    }else labels.push('已隐藏后续行情');
+    $('timeline').innerHTML=labels.map(label=>'<span>'+esc(label)+'</span>').join('');
+    $('features').innerHTML=[['三日涨幅',signed(r.r3)],['五日涨幅',signed(r.r5)],['十日涨幅',signed(r.r10)],['十日振幅',pct(r.amplitude)],
+      ['五日回撤',pct(r.dd5)],['十日回撤',pct(r.dd10)],['MA40 距 MA60',signed(r.gap)],['十日均量',fmt(r.volume,2)+' 倍'],
+      ['RS20',fmt(r.rs)],['ATR14%',pct(r.atr,2)],['ER10',fmt(r.er,2)],['CMF10',fmt(r.cmf,2)],['上涨量占比',pct(r.upvol)],['三日量比',fmt(r.recentVol,2)]]
+      .map(([k,v])=>`<span>${k}<b>${v}</b></span>`).join('');
+    drawChart(r,bars);
+    if(r.passed){
+      $('reference').hidden=false;
+      $('ref').value=String(isTemplate?r.scores.map((s,i)=>i===index?-1:s).indexOf(Math.max(...r.scores.filter((s,i)=>i!==index))):r.nearest);
+      comparePath();
+    }
+    $('note').textContent=isTemplate?(reveal?r.note:r.note.split('后续大涨')[0].split('金叉后的')[0]):'图中价格为前复权价。点击图例切换均线，拖动底部滑块缩放。';
+  }catch(error){
+    if(token===requestId)$('timeline').textContent='暂时无法读取该图，请重试。';
+    console.error(error);
+  }
+}
+function cards(){
+  $('cards').innerHTML=templates.map((r,i)=>{
+    const p=r.features.path,min=Math.min(...p),max=Math.max(...p);
+    const points=p.map((v,j)=>[3+j*15,5+42*(max-v)/(max-min||1)].join(',')).join(' ');
+    return `<button data-index="${i}"><div class="row"><strong>${r.name}</strong><small>${r.style}</small></div>
+      <small>${r.day}　·　MA40 距 MA60 ${signed(r.gap)}</small>
+      <svg viewBox="0 0 232 54" preserveAspectRatio="none" aria-hidden="true"><polygon fill="#e8f5f0" points="3,54 ${points} 228,54"/>
+      <polyline stroke="#08786c" stroke-linejoin="round" stroke-width="2" fill="none" points="${points}"/></svg>
+      <p>${r.note}</p><b>金叉前十日 ${signed(r.r10)}　·　复盘 ↗</b></button>`;
+  }).join('');
+  $('ref').innerHTML=templates.map((r,i)=>`<option value="${i}">${r.name}　${r.day}</option>`).join('');
+}
+function onRow(id,callback){
+  function pick(event){
+    const row=event.target.closest('tr[data-index]');
+    if(row)callback(Number(row.dataset.index));
+  }
+  $(id).onclick=pick;
+  $(id).onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();pick(e);}};
+}
+async function init(){
+  if(location.protocol==='file:') document.querySelectorAll('header a[href="../../"]').forEach(a=>a.href='https://gg1839587690-lab.github.io/stock-screener-pages/');
+  [historyData,watch]=await Promise.all([decode(window.shapeHistory),decode(window.shapeWatch)]);
+  templates=historyData.refs.map(t=>({...historyData.records.find(r=>r.symbol===t.symbol&&r.day===t.day),...t}));
+  cards();
+  $('presets').innerHTML=presets.map(([n],i)=>`<button data-preset="${i}">${n}</button>`).join('');
+  $('presets').onclick=e=>{const p=presets[e.target.dataset.preset];if(p)activate(p[2],p[1]);};
+  $('chips').innerHTML=Object.entries(factors).map(([k,[name]])=>`<button data-key="${k}">${name}</button>`).join('');
+  $('chips').onclick=e=>{
+    const k=e.target.dataset.key;if(!k)return;
+    if(selected.has(k)) selected.delete(k);else selected.add(k);
+    update();
+  };
+  $('fields').innerHTML=fields.map(([,label],i)=>`<label>${label}<input id="f${i}" type="number" step="any" placeholder="不限"></label>`).join('');
+  $('fields').oninput=update;
+  $('period').onchange=$('gate').onchange=update;
+  $('reset').onclick=()=>{$('period').value='all';$('order').value='day';activate([],80);setTab('watch');};
+  $('latest').onclick=$('goWatch').onclick=()=>{setTab('watch');$('list').scrollIntoView();};
+  $('tabs').onclick=e=>{if(e.target.dataset.tab)setTab(e.target.dataset.tab);};
+  $('day').onchange=$('outcome').onchange=$('order').onchange=$('query').oninput=filterList;
+  $('prev').onclick=()=>{page--;drawList();$('list').scrollIntoView();};
+  $('next').onclick=()=>{page++;drawList();$('list').scrollIntoView();};
+  $('csv').onclick=download;
+  onRow('signals',i=>{reveal=false;show(i,visible);});
+  onRow('compare',i=>{activate(comparisons[i][0]);$('study').scrollIntoView();});
+  $('cards').onclick=e=>{const b=e.target.closest('button');if(b){reveal=false;show(Number(b.dataset.index),templates);}};
+  $('mode').onclick=e=>{if(e.target.dataset.future!=null){reveal=e.target.dataset.future==='1';show(currentIndex);}};
+  $('ref').onchange=comparePath;
+  $('close').onclick=()=>$('detail').close();
+  $('detail').onclose=()=>{requestId++;};
+  $('back').onclick=()=>show(currentIndex-1);
+  $('forward').onclick=()=>show(currentIndex+1);
+  $('detail').onkeydown=e=>{
+    if(e.target.tagName==='SELECT')return;
+    if(e.key==='ArrowLeft')$('back').click();
+    if(e.key==='ArrowRight')$('forward').click();
+  };
+  window.addEventListener('resize',()=>{if($('detail').open){quotes?.resize();paths?.resize();}});
+  $('loading').hidden=true;$('report').hidden=false;
+  const preset = new URLSearchParams(location.search).get('preset');
+  if(preset==='strong')activate(['rs','atr'],80);
+  else if(preset==='strict')activate([],85);
+  else update();
+}
+init().catch(error=>{$('loading').hidden=false;$('loading').textContent='样本读取失败，请刷新页面或使用新版 Chrome、Edge、Safari。';console.error(error);});
+

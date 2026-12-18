@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>金叉形态选股 · 均线研究室</title>
+  <link rel="stylesheet" href="../swing/study.css?v=2">
+  <link rel="stylesheet" href="shape.css?v=1">
+  <script defer src="../vendor/echarts.min.js"></script>
+  <script defer src="history.js?v=1"></script>
+  <script defer src="watch.js"></script>
+  <script defer src="shape.js?v=1"></script>
+</head>
+<body>
+<header><nav>
+  <a class="brand" href="../../"><span>∿</span>均线研究室</a>
+  <div><a href="#list" id="goWatch">每日跟踪</a><a href="#factors">因子对比</a><a href="#templates">八个模板</a><a href="#rules">规则说明</a><a href="../swing/index.html">金叉回测</a></div>
+  <a class="back" href="../../">返回选股系统 ↗</a>
+</nav></header>
+<main id="top">
+  <div class="heading row">
+    <div><p class="eyebrow">沪深北 A 股　/　MA14 上穿 MA60　/　形态与动量</p>
+      <h1>金叉形态选股</h1>
+      <p>金叉日收盘确认，次日开盘模拟买入。观察十个交易日内净收益能否触及 10%。</p>
+    </div>
+    <button id="latest" type="button" title="查看近 30 个交易日入选记录" disabled>正在同步跟踪数据…</button>
+  </div>
+  <div id="loading" role="status">正在读取两年金叉样本…</div>
+  <div id="report" hidden>
+    <section class="panel" id="study">
+      <div class="version-bar">
+        <div id="presets" class="switch" role="group" aria-label="快捷方案"></div>
+        <button class="link" id="reset">恢复默认</button>
+      </div>
+      <div class="controls">
+        <div class="row">
+          <label>形态门槛<select id="gate">
+            <option value="-1">基础金叉</option><option value="0">严格结构</option>
+            <option value="70">严格结构 + 70 分</option><option value="75">严格结构 + 75 分</option><option value="80" selected>严格结构 + 80 分</option><option value="85">严格结构 + 85 分</option><option value="90">严格结构 + 90 分</option>
+          </select></label>
+          <label>回测区间<select id="period"><option value="all">完整两年</option><option value="before">截至 2026-04-30 已满十日</option><option value="after">2026-05-01 起的金叉</option></select></label>
+          <a href="#rules" class="link">如何计算相似度？</a>
+        </div>
+        <div id="chips"></div>
+        <details id="custom"><summary>更多条件 · 涨速、振幅、回撤与量能</summary>
+          <div id="fields"></div>
+          <p>留空表示不限。所有勾选条件须同时满足，修改后同步筛选回测和跟踪名单。</p>
+        </details>
+      </div>
+      <div id="dates" class="row"></div>
+      <div class="metrics" id="metrics" aria-live="polite"></div>
+      <div id="summary"></div>
+    </section>
+    <section id="list">
+      <div class="row section-title">
+        <div><h2>选股记录</h2><p id="coverage"></p></div>
+        <div class="switch" id="tabs"><button data-tab="watch" aria-pressed="true">近期跟踪</button><button data-tab="history" aria-pressed="false">回测样本</button></div>
+      </div>
+      <div class="panel">
+        <div class="filters samples">
+          <label>金叉日期<select id="day"></select></label>
+          <label>结果<select id="outcome"><option value="">全部状态</option><option value="ok">已满十日 · 触及</option><option value="miss">已满十日 · 未触及</option><option value="loss">第十日收盘亏损</option><option value="skip">未纳入统计</option></select></label>
+          <label>排序<select id="order"><option value="day">最新金叉</option><option value="score">相似度最高</option><option value="rs">相对强度最高</option><option value="close10">第十日收益最高</option><option value="worst">第十日收益最低</option></select></label>
+          <input id="query" type="search" aria-label="搜索股票代码或名称" placeholder="代码或名称">
+          <button id="csv" class="link">导出 CSV ↓</button>
+        </div>
+        <div class="scroll">
+          <table id="signals"><thead><tr><th>股票 · 点击看 K 线</th><th>金叉日</th><th>相似度</th><th>最近模板</th><th>RS20</th><th>ATR14%</th><th>5 日涨幅</th><th>10 日回撤</th><th>净 10% 目标</th><th>最高净涨幅</th><th>第十日净收益</th></tr></thead><tbody></tbody></table>
+        </div>
+        <div id="empty" hidden></div>
+        <div class="paging row"><span id="count"></span><div><button class="outline" id="prev">上一页</button><span id="page"></span><button class="outline" id="next">下一页</button></div></div>
+      </div>
+    </section>
+    <section id="factors">
+      <div class="row section-title"><div><h2>哪些条件有帮助？</h2><p>在所选区间与形态门槛下，分别加入一组条件。点击一行套用该组条件，会替换其他附加筛选。</p></div></div>
+      <div id="insight" class="panel"></div>
+      <div class="panel">
+        <div class="scroll"><table id="compare"><thead><tr><th>单独加入的条件</th><th>保留 / 剔除</th><th>触及 / 有效</th><th>十日内触及率</th><th>变化</th><th>第十日仍达标</th><th>第十日收益中位数</th><th>曾浮亏 ≥10%</th></tr></thead><tbody></tbody></table></div>
+        <p class="caption">变化以未加附加条件的触及率为基准，单位为百分点。保留与剔除只计有效信号。曾浮亏按买入至第十日盘中最低价相对买价计算，未扣费，可能出现在触及目标之后。</p>
+      </div>
+    </section>
+    <section id="templates">
+      <div class="row section-title"><div><h2>七只股票，八个金叉</h2><p>按截图附近的实际金叉日定位。折线展示金叉前 15 个交易日至当天的收盘轨迹，点开可复盘。七只股票的所有信号均已从回测统计剔除。</p></div></div>
+      <p class="template-info">八个案例里，七次 MA40 低于 MA60，七次 RS20 达到 80，只有两次五日无回撤。更常见的形态是长均线保持多头，短线放量走强，期间允许小幅回落。八次中七次在十日内触及目标，这是挑选出的案例，不能据此推算胜率。</p>
+      <div id="cards"></div>
+    </section>
+    <section id="rules">
+      <div class="row section-title"><h2>从形态到验证</h2></div>
+      <div class="panel method">
+        <div class="steps">
+          <article><h3>01　长线多头，短线先行</h3><p>昨日 MA14 ≤ MA60，今日 MA14 &gt; MA60。收盘价 &gt; MA5 &gt; MA14 &gt; MA60 &gt; MA120 &gt; MA250 &gt; MA550。沿用书面规则的 250 日均线。MA40 允许低于 MA60 和 MA120。</p></article>
+          <article><h3>02　回到前高附近</h3><p>严格结构要求 MA40 相对 MA60 在 −4% 至 +1% 之间。MA120 高于 MA250 至少 2%，MA250 高于 MA550 至少 1%。MA5 高于三日前，MA14 五日升幅 ≥2%。收盘高于 MA5 不超过 10%，距此前 20 日最高价不低于 −5%。</p></article>
+          <article><h3>03　放量且回撤有限</h3><p>严格结构还要求近十日有至少七日收在 MA5 或以上。五日上涨，十日涨幅 4% 至 28%，十日区间振幅 8% 至 33%。五日、十日收盘最大回撤分别 ≤5.8%、≤6%。近十日均量、峰量分别 ≥ 此前二十日均量的 1.1 倍、1.4 倍。</p></article>
+        </div>
+        <details><summary>相似度如何打分？</summary>
+          <p>只有通过严格结构才评分。对八个模板逐一算距离，取最高分。权重为收盘路径 20%、动量 20%、波动与回撤 20%、均线结构 25%、量能 15%。100 分代表这些特征完全相同。80 分、85 分是研究用门槛，分数不能当作上涨概率。</p>
+          <p>每组用差值除以尺度后取平方均值，按权重相加得到 D²。得分 = 100 × exp(−D² / 2)。收盘路径以金叉日归零，比较前 15 个收盘点，尺度为 5 个百分点。3、5、10 日涨幅和 MA14 五日升幅尺度为 5、6、8、2。振幅、十日回撤、距前高与站稳天数分别为 8、3、4、2。</p>
+          <p>收盘与 MA5、MA5 与 MA14、MA40 与 MA60、MA60 与 MA120、MA120 与 MA250、MA250 与 MA550 的相对间距分别用 4、3、1.75、5、7、10 个百分点。均量与峰量倍数比较以 2 为底的对数差。输入截至金叉日收盘，不使用金叉后的价格评分。</p>
+        </details>
+        <details><summary>相对强度、真实波幅、趋势效率和量价指标</summary>
+          <p>RS20 为当日池内有至少 550 根有效日线的股票中，20 日涨幅不高于该股的占比。ATR14% 取 14 日真实波幅算术平均值除以当日收盘价，真实波幅含跳空。波幅大也可能加深亏损。ER10 为十日收盘净变化除以逐日变化绝对值之和，用于衡量上涨是否顺畅。</p>
+          <p>CMF10 对每日收盘在高低区间的位置（−1 至 1，一字线计 0）按成交量加权，反映收盘靠近高位的程度，不能据此认定机构买入。上涨量占比按近十日收盘高于前收的成交量占比计算。三日量比为近三日均量除以此前二十日均量。突破 55 日前高指收盘超过此前 55 日最高价。</p>
+          <p>N 日涨幅按当日收盘相对 N 个交易日前收盘计算。十日区间振幅为最高价除以最低价减一。最大回撤按最近 N 个收盘价从先前峰值到此后低点的最大跌幅计算。五日无回撤指五个收盘价依次不下降，盘中仍可能下跌。</p>
+        </details>
+        <details open><summary>净 10% 如何验证？为什么不能保证盈利？</summary>
+          <p>2024-12-17 至 2026-12-16 的两年回测固定保留，方便复核。近期跟踪随收盘选股更新，展示最近 30 个交易日，使用系统缓存的前复权行情。免费行情源与复权精度差异可能影响临界值。</p>
+          <p>买入日为第 1 日，按次日开盘价加 0.081% 成本买入。遵守 A 股 T+1，第 2 至第 10 日任一日最高价扣除 0.131% 卖出成本后达到净收益 10%，计为触及。第十日收盘净收益独立计算，假定一直持有。这里没有使用原回测的 MA5 或 MA14 跌破离场规则。</p>
+          <p>按信号计数，允许持仓重叠。次日开盘涨停按板块 10%、20%、30% 近似剔除。缺行情和未满十日的信号不计入分母。未模拟实际挂单、跌停卖不出、最低佣金或历史 ST 状态。触及目标不能保证成交。历史区间使用新浪前复权日线与期末股票池，有幸存者偏差，未引入历史热点和龙虎榜。</p>
+          <p>模板经过事后挑选，整段历史共用八个模板，早期信号属于回看。2026 年 5 月起已晚于最后一张模板，但指标也在同一批数据上比较过，这一段只能做分期检查。区间估计使用 Wilson 95% 区间，未校正同日聚集、持仓重叠和多次尝试，实际不确定性可能更大。</p>
+        </details>
+      </div>
+    </section>
+    <footer>均线研究室　·　历史模拟，仅供策略研究<a href="#top">回到顶部 ↑</a></footer>
+  </div>
+</main>
+<dialog id="detail" aria-labelledby="stock">
+  <div class="modal-head row"><div><h2 id="stock"></h2><p id="stockInfo"></p></div><button aria-label="关闭" id="close">×</button></div>
+  <div class="modal-body">
+    <div class="row"><div class="switch" id="mode"><button data-future="0" aria-pressed="true">截至金叉日</button><button data-future="1" aria-pressed="false">查看后十日</button></div>
+      <div class="slide"><button class="outline" id="back">← 上一只</button><button class="outline" id="forward">下一只 →</button></div></div>
+    <div id="timeline"></div><div id="kline" role="img" aria-label="日 K 线、七条均线和成交量"></div>
+    <div id="features"></div>
+    <div id="reference" hidden>
+      <div class="row"><h3>金叉前的收盘轨迹</h3><label>对照模板<select id="ref"></select></label></div>
+      <p id="refNote"></p><div id="paths" role="img" aria-label="归一化收盘轨迹对比"></div>
+    </div>
+    <p id="note"></p>
+  </div>
+</dialog>
+</body></html>

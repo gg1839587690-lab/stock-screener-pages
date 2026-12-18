@@ -1,0 +1,91 @@
+nav div { gap:24px }
+#latest { background:var(--teal); color:white; font-size:14px; padding:13px 20px; border-radius:9px; font-weight:600 }
+#latest:hover { background:#005c54 }
+#loading,#empty { padding:30px 16px; text-align:center; color:var(--muted) }
+.version-bar { justify-content:space-between }
+.controls { padding:18px 26px }
+.controls .row { justify-content:start; gap:24px }
+#chips,#fields,.slide,#features { display:flex; flex-wrap:wrap; gap:8px }
+#chips { margin:17px 0 10px }
+#chips button { color:#465e60; background:#fff; border:1px solid #ccdad8; border-radius:20px; padding:5px 12px; font-size:13px }
+#chips button:hover,#chips button[aria-pressed=true] { background:#eaf7f2; color:#006457; border-color:#62a498 }
+#chips button[aria-pressed=true]::before { content:'✓ '; font-weight:700 }
+.controls details { border:0; padding:5px 0 0; font-size:13px }
+#fields { margin-top:12px; column-gap:16px }
+#fields label { display:grid; gap:4px }
+#fields input { width:125px; cursor:auto }
+#dates { padding:14px 26px 0; font-size:13px; color:var(--muted); border-top:1px solid var(--line) }
+#dates b { color:var(--ink) }
+#metrics { padding-top:15px }
+#summary { display:grid; gap:3px }
+#summary .warning { color:#885211; font-weight:600 }
+#query { width:148px }
+#compare tr td:nth-child(4) { min-width:155px }
+.bar { display:flex; align-items:center; gap:10px; justify-content:flex-end }
+.bar i { height:7px; width:78px; background:linear-gradient(90deg,#259080 var(--rate),#e6efed var(--rate)); border-radius:5px }
+.bar b { width:54px }
+.caption { padding:14px 24px; background:#f8fbfa; border-top:1px solid var(--line) }
+#insight,.template-info { padding:14px 20px; border-left:3px solid #238877; background:#e7f2ef; border-radius:8px; color:#2c554f; margin-bottom:12px; line-height:1.85 }
+td em { font-style:normal; background:var(--pale); color:var(--teal); border-radius:5px; font-size:12px; padding:4px 8px }
+#cards { display:grid; grid-template-columns:repeat(4,1fr); gap:13px }
+#cards button { background:white; border-radius:12px; border:1px solid var(--line); text-align:left; padding:17px; display:flex; flex-direction:column; gap:7px }
+#cards button:hover { border-color:#4e9084 }
+#cards .row { width:100%; gap:3px; flex-wrap:wrap }
+#cards strong { font-size:16px }
+#cards small { font-size:12px; color:var(--muted) }
+#cards svg { width:100%; height:52px; margin:2px 0 }
+#cards p { flex:1 }
+#cards b { color:var(--teal); font-size:13px }
+#features { margin:15px 0 }
+#features span { background:#f2f6f5; border-radius:6px; padding:5px 9px; font-size:12px; color:#44605d }
+#features b { color:var(--ink); margin-left:6px }
+#paths { height:208px }
+#note,#refNote { margin-top:9px }
+#timeline { min-height:21px }
+#kline { display:grid; place-items:center }
+#kline > div { max-width:100% }
+#detail .switch { align-self:auto }
+.slide { margin-left:auto }
+#signals th:first-child,#signals td:first-child,#compare th:first-child,#compare td:first-child { position:sticky; left:0; z-index:1 }
+#signals td:first-child,#compare td:first-child { background:white }
+#signals tr:hover td:first-child,#compare tr:hover td:first-child,#compare tr.active td:first-child { background:var(--pale) }
+#compare td:first-child { min-width:170px }
+@media(max-width:1020px) {
+  #cards { grid-template-columns:repeat(2,1fr) }
+  .version-bar { gap:8px }
+  .version-bar .switch { flex-wrap:wrap; flex-shrink:1 }
+  .version-bar .switch button { padding:8px 10px }
+  .version-bar .link { flex-shrink:0 }
+  nav div { gap:13px }
+}
+@media(max-width:760px) {
+  #presets { display:grid; grid-template-columns:repeat(3,1fr) }
+  nav div { gap:4px; font-size:12px }
+  #latest { width:100%; padding:11px }
+  .controls,.caption { padding:14px }
+  #dates { padding:14px 14px 0; gap:4px }
+  .controls .row { align-items:flex-start; gap:9px; display:grid; grid-template-columns:1fr 1fr }
+  .controls label { display:grid; gap:4px; min-width:0 }
+  .controls select { width:100% }
+  #chips button { font-size:12px; padding:5px 8px }
+  #chips { gap:6px }
+  #query { width:100% }
+  #list .row.section-title { align-items:flex-start; flex-direction:column }
+  #cards { grid-template-columns:1fr 1fr; gap:8px }
+  #cards strong { font-size:14px }
+  #cards button { padding:12px }
+  #cards svg { height:42px }
+  #cards b,#cards p { font-size:12px }
+  #compare th:first-child,#compare td:first-child { min-width:126px; max-width:130px; white-space:normal }
+  #detail .outline { padding:5px 7px }
+  #detail .slide { gap:5px }
+  .paging { gap:6px }
+  .bar i { width:52px }
+  .filters.samples label:first-child { grid-column:auto }
+  .filters.samples input { grid-column:auto }
+}
+@media(max-width:380px) {
+  #cards { grid-template-columns:1fr }
+  nav div { flex-wrap:wrap }
+  #presets { grid-template-columns:1fr 1fr }
+}
