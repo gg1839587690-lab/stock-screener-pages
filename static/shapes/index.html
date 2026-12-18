@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>金叉形态选股 · 均线研究室</title>
   <link rel="stylesheet" href="../swing/study.css?v=2">
-  <link rel="stylesheet" href="shape.css?v=1">
+  <link rel="stylesheet" href="shape.css?v=2">
   <script defer src="../vendor/echarts.min.js"></script>
   <script defer src="history.js?v=1"></script>
   <script defer src="watch.js"></script>
-  <script defer src="shape.js?v=1"></script>
+  <script defer src="shape.js?v=2"></script>
 </head>
 <body>
 <header><nav>
@@ -25,7 +25,7 @@
     </div>
     <button id="latest" type="button" title="查看近 30 个交易日入选记录" disabled>正在同步跟踪数据…</button>
   </div>
-  <div id="loading" role="status">正在读取两年金叉样本…</div>
+  <div id="loading" role="status">正在读取金叉样本…</div>
   <div id="report" hidden>
     <section class="panel" id="study">
       <div class="version-bar">
@@ -34,13 +34,17 @@
       </div>
       <div class="controls">
         <div class="row">
+          <div class="year-choice"><span>回测周期</span><div class="switch" id="years" role="group" aria-label="回测周期">
+            <button data-years="2" aria-pressed="true">近2年</button><button data-years="5" aria-pressed="false">近5年</button>
+          </div></div>
           <label>形态门槛<select id="gate">
             <option value="-1">基础金叉</option><option value="0">严格结构</option>
             <option value="70">严格结构 + 70 分</option><option value="75">严格结构 + 75 分</option><option value="80" selected>严格结构 + 80 分</option><option value="85">严格结构 + 85 分</option><option value="90">严格结构 + 90 分</option>
           </select></label>
-          <label>回测区间<select id="period"><option value="all">完整两年</option><option value="before">截至 2026-04-30 已满十日</option><option value="after">2026-05-01 起的金叉</option></select></label>
+          <label>分段查看<select id="period"></select></label>
           <a href="#rules" class="link">如何计算相似度？</a>
         </div>
+        <p id="period-status" role="status"></p>
         <div id="chips"></div>
         <details id="custom"><summary>更多条件 · 涨速、振幅、回撤与量能</summary>
           <div id="fields"></div>
@@ -50,6 +54,11 @@
       <div id="dates" class="row"></div>
       <div class="metrics" id="metrics" aria-live="polite"></div>
       <div id="summary"></div>
+      <details id="annual">
+        <summary>逐年表现 <span id="year-note"></span></summary>
+        <div class="scroll"><table id="splits"><thead><tr><th>金叉日期 · 点击查看</th><th>触及 / 有效</th><th>十日内触及率</th><th>第十日仍达标</th><th>第十日收益中位数</th><th>曾浮亏 ≥10%</th></tr></thead><tbody></tbody></table></div>
+        <p class="caption">按金叉日分组，每段从 12 月 17 日到次年 12 月 16 日。跨段信号继续观察满十个交易日，统计截止日之后的行情不参与。表中保留所选周期的全部分段，方便对比同一策略。</p>
+      </details>
     </section>
     <section id="list">
       <div class="row section-title">
@@ -103,7 +112,8 @@
           <p>N 日涨幅按当日收盘相对 N 个交易日前收盘计算。十日区间振幅为最高价除以最低价减一。最大回撤按最近 N 个收盘价从先前峰值到此后低点的最大跌幅计算。五日无回撤指五个收盘价依次不下降，盘中仍可能下跌。</p>
         </details>
         <details open><summary>净 10% 如何验证？为什么不能保证盈利？</summary>
-          <p>2024-12-17 至 2026-12-16 的两年回测固定保留，方便复核。近期跟踪随收盘选股更新，展示最近 30 个交易日，使用系统缓存的前复权行情。免费行情源与复权精度差异可能影响临界值。</p>
+          <p>两组回测共用 2026-12-16 的截止日、期末股票池和交易规则。近2年始于 2024-12-17，共 485 个交易日。近5年始于 2021-12-17，共 1,211 个交易日，包含近2年的全部信号。历史行情提前取数用于计算 MA550，只允许已有 550 根有效日线的股票参与。更早三年的信号也使用同一组事后选定的模板。</p>
+          <p>近期跟踪随收盘选股更新，展示最近 30 个交易日，使用系统缓存的前复权行情。免费行情源与复权精度差异可能影响临界值。</p>
           <p>买入日为第 1 日，按次日开盘价加 0.081% 成本买入。遵守 A 股 T+1，第 2 至第 10 日任一日最高价扣除 0.131% 卖出成本后达到净收益 10%，计为触及。第十日收盘净收益独立计算，假定一直持有。这里没有使用原回测的 MA5 或 MA14 跌破离场规则。</p>
           <p>按信号计数，允许持仓重叠。次日开盘涨停按板块 10%、20%、30% 近似剔除。缺行情和未满十日的信号不计入分母。未模拟实际挂单、跌停卖不出、最低佣金或历史 ST 状态。触及目标不能保证成交。历史区间使用新浪前复权日线与期末股票池，有幸存者偏差，未引入历史热点和龙虎榜。</p>
           <p>模板经过事后挑选，整段历史共用八个模板，早期信号属于回看。2026 年 5 月起已晚于最后一张模板，但指标也在同一批数据上比较过，这一段只能做分期检查。区间估计使用 Wilson 95% 区间，未校正同日聚集、持仓重叠和多次尝试，实际不确定性可能更大。</p>

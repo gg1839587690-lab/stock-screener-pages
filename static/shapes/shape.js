@@ -29,12 +29,82 @@ const fields = [
 ];
 const comparisons = [[[], '不加条件'],[['rs','atr'],'相对强度 + 真实波幅'],...Object.keys(factors).map(k=>[[k],factors[k][0]])];
 let historyData,watch,templates,backtest=[],recent=[],visible=[],page=0,tab='watch',selected=new Set();
+let twoYears,fiveYears,years=2,periods=[],changing=false;
 const pageSize=12;
 const input = i => $('f'+i);
 const same = keys => keys.length === selected.size && keys.every(k=>selected.has(k)) && fields.every((_,i)=>input(i).value==='');
 const gate = (r,threshold) => threshold<0 || (r.passed && r.score>=threshold);
 const pass = (r,keys) => keys.every(k=>factors[k][1](r));
-const range = r => $('period').value==='all' || ($('period').value==='after' ? after(r) : r.end<='2026-04-30' && finished(r));
+function buildPeriods(){
+  const {start,end}=historyData;
+  periods=[{value:'all',start,end,label:'完整'+years+'年',match:()=>true}];
+  if(years===5){
+    periods.push({value:'early',start,end:'2024-12-16',label:'较早3年',match:r=>r.day<twoYears.start},
+      {value:'recent',start:twoYears.start,end,label:'最近2年',match:r=>r.day>=twoYears.start});
+  }
+  for(let year=Number(end.slice(0,4)); year>Number(start.slice(0,4)); year--){
+    const from=(year-1)+'-12-17',to=year+'-12-16';
+    periods.push({value:String(year),start:from,end:to,label:from+' 至 '+to,match:r=>r.day>=from&&r.day<=to});
+  }
+  periods.push({value:'before',start,end:'2026-04-30',label:'截至 2026-04-30 已满十日',match:r=>finished(r)&&r.end<='2026-04-30'},
+    {value:'after',start:'2026-05-01',end,label:'2026-05-01 起的金叉',match:after});
+  $('period').replaceChildren(...periods.map(p=>new Option(p.label,p.value)));
+}
+async function chooseYears(value){
+  if(changing)return;
+  changing=true;
+  const bar=$('years'),status=$('period-status');
+  bar.setAttribute('aria-busy','true');
+  for(const b of bar.children)b.disabled=true;
+  try{
+    if(value===5&&!fiveYears){
+      status.textContent='正在载入更早三年的样本，当前仍显示近2年…';
+      if(!window.shapeEarlier)await new Promise((resolve,reject)=>{
+        const script=document.createElement('script');
+        script.src='earlier.js?v=1';
+        script.onload=resolve;
+        script.onerror=reject;
+        document.head.append(script);
+      });
+      const ext=await decode(window.shapeEarlier);
+      if(ext.split!==twoYears.start||ext.end!==twoYears.end||!ext.records.length||
+          ext.records.some(r=>r.day<ext.start||r.day>=ext.split))throw new Error('历史区间不一致');
+      fiveYears={...twoYears,start:ext.start,records:twoYears.records.concat(ext.records)};
+    }
+    years=value;
+    historyData=years===5?fiveYears:twoYears;
+    status.textContent='';
+    buttons('years','years',years);
+    buildPeriods();
+    update();
+    setTab('history');
+    if(location.protocol!=='file:'){
+      const url=new URL(location.href);
+      url.searchParams.set('years',years);
+      history.replaceState(null,'',url);
+    }
+  }catch(error){
+    status.textContent='未能加载所选周期，当前显示近'+years+'年。请重新点击周期按钮。';
+    console.error(error);
+  }finally{
+    changing=false;
+    bar.removeAttribute('aria-busy');
+    for(const b of bar.children)b.disabled=false;
+  }
+}
+function yearTable(rows,period){
+  const groups=periods.filter(p=>!['after','before'].includes(p.value));
+  const values=groups.map(p=>stats(rows.filter(p.match)));
+  $('splits').querySelector('tbody').innerHTML=groups.map((p,i)=>{
+    const v=values[i];
+    return `<tr tabindex="0" data-index="${i}" class="${period===p?'active':''}"><td>${p.label}</td><td>${v.k} / ${num(v.n)}</td>
+      <td><div class="bar"><i style="--rate:${v.rate||0}%"></i><b>${pct(v.rate)}</b></div></td>
+      <td>${pct(share(v.end,v.n))}</td><td>${signed(v.median)}</td><td>${pct(share(v.risk,v.n))}</td></tr>`;
+  }).join('');
+  $('year-note').textContent=years===5?
+    `较早3年触及率 ${pct(values[1].rate)}（${values[1].k}/${num(values[1].n)}）　最近2年 ${pct(values[2].rate)}（${values[2].k}/${num(values[2].n)}）`:
+    '展开查看每年的触及率与回撤风险';
+}
 async function decode(encoded) {
   const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
   return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
@@ -63,13 +133,16 @@ function update() {
   const extra=r=>pass(r,keys)&&more.every(([key,max,val])=>max?r[key]<=val:r[key]>=val);
   buttons('presets','preset',presets.findIndex(([,g,k])=>level===g&&same(k)));
   for (const el of $('chips').children) el.setAttribute('aria-pressed',String(selected.has(el.dataset.key)));
-  const base=historyData.records.filter(r=>!r.example&&range(r));
+  const period=periods.find(p=>p.value===$('period').value);
+  const universe=historyData.records.filter(r=>!r.example);
+  const base=universe.filter(period.match);
+  yearTable(universe.filter(r=>gate(r,level)&&extra(r)),period);
   const group=base.filter(r=>gate(r,level));
   backtest=group.filter(extra);
   recent=watch.records.filter(r=>gate(r,level)&&extra(r));
   const s=stats(backtest),b=stats(base),other=stats(base.filter(extra)),later=stats(backtest.filter(after));
   const metric=(title,v,sub)=>`<div>${title}<strong>${v}</strong><small>${sub}</small></div>`;
-  $('dates').innerHTML=`<b>历史回测　${historyData.start} — ${historyData.end}　·　${$('period').selectedOptions[0].text}</b><span>已排除 7 只模板股　·　按信号计</span>`;
+  $('dates').innerHTML=`<b>近${years}年回测　${period.start} — ${period.end}${period.value==='before'?'　·　已满十日':''}</b><span>已排除 7 只模板股　·　按信号计</span>`;
   $('metrics').innerHTML=[
     metric('十日内触及净 +10%',pct(s.rate),`${s.k} / ${num(s.n)} 笔 · 第 2 至 10 日`),
     metric('第十日收盘净收益 ≥10%',pct(share(s.end,s.n)),`${s.end} / ${num(s.n)} 笔 · 未提前卖出`),
@@ -110,7 +183,7 @@ function rebuildDates() {
   $('day').innerHTML='<option value="">'+(live?'近 30 个交易日':'所有月份')+'</option>'+days.map(d=>`<option value="${d}">${d} · ${counts[d]||0} 笔</option>`).join('');
   if(days.includes(chosen)) $('day').value=chosen;
   $('coverage').textContent=live?`截至 ${watch.end}，最新行情 ${watch.fresh}/${watch.total} 只，${watch.eligible} 只满 550 根日线。跟踪名单保留模板股，独立于回测区间。`:
-    '已排除模板股。下方日期、状态和搜索只筛选列表，不改变上方统计。';
+    '近'+years+'年 · '+$('period').selectedOptions[0].text+'。下方日期、状态和搜索只筛选列表，不改变上方统计。';
   filterList();
 }
 function filterList() {
@@ -148,7 +221,7 @@ function download() {
   const body=lines.map(row=>row.map(v=>'"'+(typeof v==='string'&&/^[=+@\-\t\r]/.test(v)?"'":"")+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n');
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob(['\ufeff',body],{type:'text/csv;charset=utf-8'}));
-  a.download='金叉形态_'+(tab==='watch'?watch.end:'两年回测')+'.csv';a.click();
+  a.download='金叉形态_'+(tab==='watch'?watch.end:'近'+years+'年_'+$('period').selectedOptions[0].text)+'.csv';a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 const groups=new Map();
@@ -156,7 +229,7 @@ let quotes,paths,currentList=[],currentIndex=0,reveal=false,requestId=0;
 const maDays=[5,14,40,60,120,250,550];
 async function barsFor(r) {
   if(r.bars)return r.bars;
-  const id=r.chart%64, key='shapeBars'+id;
+  const id=r.chunk??(r.chart%64), key='shapeBars'+id;
   if(!groups.has(id)){
     const script=document.createElement('script');
     const loaded=new Promise((ok,fail)=>{
@@ -289,6 +362,14 @@ function onRow(id,callback){
 async function init(){
   if(location.protocol==='file:') document.querySelectorAll('header a[href="../../"]').forEach(a=>a.href='https://gg1839587690-lab.github.io/stock-screener-pages/');
   [historyData,watch]=await Promise.all([decode(window.shapeHistory),decode(window.shapeWatch)]);
+  twoYears=historyData;
+  buildPeriods();
+  $('years').onclick=e=>{if(e.target.dataset.years)chooseYears(Number(e.target.dataset.years));};
+  onRow('splits',i=>{
+    $('period').value=periods[i].value;
+    update();setTab('history');
+    $('dates').scrollIntoView();
+  });
   templates=historyData.refs.map(t=>({...historyData.records.find(r=>r.symbol===t.symbol&&r.day===t.day),...t}));
   cards();
   $('presets').innerHTML=presets.map(([n],i)=>`<button data-preset="${i}">${n}</button>`).join('');
@@ -301,7 +382,8 @@ async function init(){
   };
   $('fields').innerHTML=fields.map(([,label],i)=>`<label>${label}<input id="f${i}" type="number" step="any" placeholder="不限"></label>`).join('');
   $('fields').oninput=update;
-  $('period').onchange=$('gate').onchange=update;
+  $('period').onchange=()=>{update();setTab('history');};
+  $('gate').onchange=update;
   $('reset').onclick=()=>{$('period').value='all';$('order').value='day';activate([],80);setTab('watch');};
   $('latest').onclick=$('goWatch').onclick=()=>{setTab('watch');$('list').scrollIntoView();};
   $('tabs').onclick=e=>{if(e.target.dataset.tab)setTab(e.target.dataset.tab);};
@@ -329,6 +411,8 @@ async function init(){
   if(preset==='strong')activate(['rs','atr'],80);
   else if(preset==='strict')activate([],85);
   else update();
+  const requested=new URLSearchParams(location.search).get('years');
+  if(['2','5'].includes(requested))await chooseYears(Number(requested));
 }
 init().catch(error=>{$('loading').hidden=false;$('loading').textContent='样本读取失败，请刷新页面或使用新版 Chrome、Edge、Safari。';console.error(error);});
 
