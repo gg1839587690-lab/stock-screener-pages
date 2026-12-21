@@ -4,7 +4,17 @@ nav div { gap:24px }
 .watch-header { display:grid; justify-items:end; gap:7px }
 .watch-header #watch-status { color:var(--muted); font-size:12px }
 #loading,#empty { padding:30px 16px; text-align:center; color:var(--muted) }
-.version-bar { justify-content:space-between }
+.strategy-options { display:grid; grid-template-columns:max-content minmax(0,1fr) auto; gap:13px 18px; align-items:center; padding:18px 26px; background:#f8fcfa; border-bottom:1px solid var(--line) }
+.strategy-options strong { color:#264d49; font-size:14px }
+#gates { justify-self:start; flex-wrap:wrap; max-width:100% }
+#gates button { padding:7px 14px; white-space:nowrap }
+#gates button[aria-pressed=false]:hover { color:var(--teal); background:#f1f7f5 }
+#reset { justify-self:end; min-height:34px }
+.combos { grid-column:2/-1; display:flex; align-items:center; flex-wrap:wrap; gap:10px 18px }
+#presets { display:flex; gap:8px }
+#presets button { white-space:nowrap; font-size:13px; font-weight:600; border:1px solid #c6d9d4; color:#395d58; background:white; border-radius:7px; padding:6px 15px }
+#presets button:hover,#presets button[aria-pressed=true] { background:#e1f3ec; color:#006457; border-color:#419887 }
+#combination { flex:1 1 300px; line-height:1.7; color:#486663 }
 .controls { padding:18px 26px }
 .controls .row { justify-content:start; gap:24px }
 .year-choice { display:flex; gap:10px; align-items:center; font-size:13px; color:var(--muted) }
@@ -70,20 +80,29 @@ td em { font-style:normal; background:var(--pale); color:var(--teal); border-rad
 @media(max-width:1020px) {
   .controls .row { flex-wrap:wrap; gap:15px }
   #cards { grid-template-columns:repeat(2,1fr) }
-  .version-bar { gap:8px }
-  .version-bar .switch { flex-wrap:wrap; flex-shrink:1 }
-  .version-bar .switch button { padding:8px 10px }
-  .version-bar .link { flex-shrink:0 }
+  .strategy-options { gap:10px; padding:15px 18px }
+  #gates button { padding:8px; font-size:13px }
   nav div { gap:13px }
+}
+@media(max-width:890px) {
+  .strategy-options { grid-template-columns:1fr auto; padding:14px; gap:8px }
+  #reset { grid-column:2; grid-row:1 }
+  #gates,.combos,#preset-label { grid-column:1/-1; width:100% }
+  #gates { display:grid; grid-template-columns:repeat(12,1fr) }
+  #gates button { grid-column:span 3; padding:8px 2px }
+  #gates button:nth-child(n+5) { grid-column:span 4 }
+  #preset-label { margin-top:6px }
+  #presets { width:100%; gap:6px }
+  #presets button { flex:auto; padding:7px 4px }
+  #combination { font-size:12px }
 }
 @media(max-width:760px) {
   .watch-header { width:100%; justify-items:center }
-  #presets { display:grid; grid-template-columns:repeat(3,1fr) }
   nav div { gap:4px; font-size:12px }
   #latest { width:100%; padding:11px }
   .controls,.caption { padding:14px }
   #dates { padding:14px 14px 0; gap:4px }
-  .controls .row { align-items:flex-start; gap:9px; display:grid; grid-template-columns:1fr 1fr }
+  .controls .row { align-items:center; gap:9px; display:grid; grid-template-columns:minmax(0,1fr) auto }
   .year-choice { grid-column:1/-1; margin-bottom:6px }
   #years { flex:1 }
   #annual summary { padding:13px 14px }
@@ -114,5 +133,7 @@ td em { font-style:normal; background:var(--pale); color:var(--teal); border-rad
 @media(max-width:380px) {
   #cards { grid-template-columns:1fr }
   nav div { flex-wrap:wrap }
-  #presets { grid-template-columns:1fr 1fr }
+  #gates button,#presets button { font-size:12px }
+  #gates button:nth-child(6) { grid-column:span 5 }
+  #gates button:last-child { grid-column:span 3 }
 }

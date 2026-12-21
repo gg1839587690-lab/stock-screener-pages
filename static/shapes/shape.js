@@ -10,10 +10,13 @@ const countIf = (rows,fn) => rows.filter(fn).length;
 const share = (k,n) => n ? 100*k/n : null;
 const after = r => r.day>'2026-04-30';
 const num = n => n.toLocaleString('zh-CN');
-const presets = [
-  ['基础金叉',-1,[]],['严格结构',0,[]],['高相似',80,[]],['极高相似',85,[]],
-  ['强势波动',0,['rs','atr']],['高相似 + 强势',80,['rs','atr']]
+const gates = [
+  [-1,'基础金叉','base'],[0,'严格结构','shape'],[70,'≥ 70 分','score70'],[75,'≥ 75 分','score75'],
+  [80,'高相似 ≥ 80 分','high'],[85,'极高相似 ≥ 85 分','strict'],[90,'≥ 90 分','score90']
 ];
+const combos = new Map([['active',0],['strong',80]]);
+const strength = ['rs','atr'];
+let level=80;
 const factors = {
   rs:['RS20 ≥ 80',r=>r.rs>=80], atr:['ATR14% ≥ 4%',r=>r.atr>=4],
   er:['趋势效率 ≥ 0.5',r=>r.er>=0.5], cmf:['CMF10 ≥ 0.15',r=>r.cmf>=.15],
@@ -27,7 +30,7 @@ const fields = [
   ['dd5','五日回撤 ≤ %',true],['dd10','十日回撤 ≤ %',true],
   ['speed','MA5 三日升幅 ≥ %'],['volume','十日均量倍数 ≥'],['rs','RS20 ≥'],['atr','ATR14% ≥ %']
 ];
-const comparisons = [[[], '不加条件'],[['rs','atr'],'相对强度 + 真实波幅'],...Object.keys(factors).map(k=>[[k],factors[k][0]])];
+const comparisons = [[[], '不加条件'],[strength,'相对强度 + 真实波幅'],...Object.keys(factors).map(k=>[[k],factors[k][0]])];
 let historyData,watch,templates,backtest=[],recent=[],visible=[],page=0,tab='watch',selected=new Set();
 let baseline,earlier,twoYears,fiveYears,years=2,periods=[],changing=false;
 let riskDays;
@@ -50,14 +53,22 @@ function saveOptions(){
     if($(key).checked)url.searchParams.delete(key);
     else url.searchParams.set(key,'0');
   }
-  const preset=presets.findIndex(([,g,k])=>Number($('gate').value)===g&&same(k));
-  if(preset>=0)url.searchParams.set('preset',['base','shape','high','strict','active','strong'][preset]);
-  else url.searchParams.delete('preset');
+  const combo=activeCombo();
+  url.searchParams.set('preset',combo||currentGate()[2]);
+  if(!combo&&selected.size)url.searchParams.set('factors',[...selected].join(','));
+  else url.searchParams.delete('factors');
+  fields.forEach(([key,,max],i)=>{
+    const param=(max?'max_':'min_')+key;
+    if(Number.isFinite(input(i).valueAsNumber))url.searchParams.set(param,input(i).value);
+    else url.searchParams.delete(param);
+  });
   history.replaceState(null,'',url);
 }
 const pageSize=12;
 const input = i => $('f'+i);
 const same = keys => keys.length === selected.size && keys.every(k=>selected.has(k)) && fields.every((_,i)=>input(i).value==='');
+const currentGate = () => gates.find(([score])=>score===level);
+const activeCombo = () => same(strength) ? [...combos].find(([,score])=>score===level)?.[0] : null;
 const gate = (r,threshold) => threshold<0 || (r.passed && r.score>=threshold);
 const pass = (r,keys) => keys.every(k=>factors[k][1](r));
 function anniversary(end,offset,extra=0){
@@ -162,17 +173,30 @@ function stats(rows) {
 function buttons(id, key, value) {
   for(const el of $(id).querySelectorAll('button')) el.setAttribute('aria-pressed',String(String(value)===el.dataset[key]));
 }
-function activate(keys,level) {
-  if (level!=null) $('gate').value=String(level);
+function applyFilters(){
+  update();
+  saveOptions();
+}
+function activate(keys,score=level) {
+  level=score;
   selected=new Set(keys);
   fields.forEach((_,i)=>input(i).value='');
-  update();
+  applyFilters();
 }
 function update() {
-  const level=Number($('gate').value),keys=[...selected];
+  const keys=[...selected];
   const more=fields.map(([key,,max],i)=>[key,max,input(i).valueAsNumber]).filter(a=>Number.isFinite(a[2]));
   const extra=r=>pass(r,keys)&&more.every(([key,max,val])=>max?r[key]<=val:r[key]>=val);
-  buttons('presets','preset',presets.findIndex(([,g,k])=>level===g&&same(k)));
+  buttons('gates','level',level);
+  const combo=activeCombo();
+  buttons('presets','preset',combo||(same([])?'none':''));
+  const description=level>0?'严格结构 · 相似度 ≥ '+level+' 分':currentGate()[1];
+  const terms=keys.map(k=>factors[k][0]);
+  fields.forEach(([,label],i)=>{
+    const value=input(i).valueAsNumber;
+    if(Number.isFinite(value))terms.push(label.endsWith('%')?label.slice(0,-1)+value+'%':label+' '+value);
+  });
+  $('combination').textContent=(terms.length&&!combo?'自定义 · ':'')+[description,...terms].join('  +  ');
   for (const el of $('chips').children) el.setAttribute('aria-pressed',String(selected.has(el.dataset.key)));
   const period=periods.find(p=>p.value===$('period').value);
   const universe=historyData.records.filter(r=>!r.example&&inUniverse(r));
@@ -472,19 +496,28 @@ async function init(){
   });
   templates=baseline.refs.map(t=>({...baseline.records.find(r=>r.symbol===t.symbol&&r.day===t.day),...t}));
   cards();
-  $('presets').innerHTML=presets.map(([n],i)=>`<button data-preset="${i}">${n}</button>`).join('');
-  $('presets').onclick=e=>{const p=presets[e.target.dataset.preset];if(p){activate(p[2],p[1]);saveOptions();}};
+  $('gates').innerHTML=gates.map(([score,name])=>
+    `<button data-level="${score}" title="${score>0?'严格结构，形态相似度 ≥ '+score+' 分':name}">${name}</button>`).join('');
+  $('gates').onclick=e=>{
+    if(e.target.dataset.level==null)return;
+    level=Number(e.target.dataset.level);
+    applyFilters();
+  };
+  $('presets').onclick=e=>{
+    const name=e.target.dataset.preset;
+    if(name==='none')activate([]);
+    else if(combos.has(name))activate(strength,combos.get(name));
+  };
   $('chips').innerHTML=Object.entries(factors).map(([k,[name]])=>`<button data-key="${k}">${name}</button>`).join('');
   $('chips').onclick=e=>{
     const k=e.target.dataset.key;if(!k)return;
     if(selected.has(k)) selected.delete(k);else selected.add(k);
-    update();
+    applyFilters();
   };
   $('fields').innerHTML=fields.map(([,label],i)=>`<label>${label}<input id="f${i}" type="number" step="any" placeholder="不限"></label>`).join('');
-  $('fields').oninput=update;
+  $('fields').oninput=applyFilters;
   $('period').onchange=()=>{update();setTab('history');};
-  $('gate').onchange=update;
-  $('reset').onclick=()=>{$('star').checked=$('gem').checked=true;$('period').value='all';$('order').value='day';activate([],80);setTab('watch');saveOptions();};
+  $('reset').onclick=()=>{$('star').checked=$('gem').checked=true;$('period').value='all';$('order').value='day';activate([],80);setTab('watch');};
   $('latest').onclick=$('goWatch').onclick=()=>{setTab('watch');$('list').scrollIntoView();};
   $('tabs').onclick=e=>{if(e.target.dataset.tab)setTab(e.target.dataset.tab);};
   $('day').onchange=$('outcome').onchange=$('order').onchange=$('query').oninput=filterList;
@@ -507,9 +540,17 @@ async function init(){
   };
   window.addEventListener('resize',()=>{if($('detail').open){quotes?.resize();paths?.resize();}});
   $('loading').hidden=true;$('report').hidden=false;
-  const preset = presets[['base','shape','high','strict','active','strong'].indexOf(options.get('preset'))];
-  if(preset)activate(preset[2],preset[1]);
-  else update();
+  const preset=options.get('preset');
+  level=combos.get(preset)??gates.find(([, ,key])=>key===preset)?.[0]??80;
+  selected=new Set(combos.has(preset)?strength:(options.get('factors')||'').split(',').filter(k=>Object.hasOwn(factors,k)));
+  fields.forEach(([key,,max],i)=>{
+    const value=options.get((max?'max_':'min_')+key);
+    if(value&&Number.isFinite(Number(value))){
+      input(i).value=value;
+      $('custom').open=true;
+    }
+  });
+  update();
   const requested=options.get('years');
   if(['2','5'].includes(requested))await chooseYears(Number(requested));
   if(location.protocol!=='file:'){
