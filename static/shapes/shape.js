@@ -29,7 +29,7 @@ const fields = [
 ];
 const comparisons = [[[], '不加条件'],[['rs','atr'],'相对强度 + 真实波幅'],...Object.keys(factors).map(k=>[[k],factors[k][0]])];
 let historyData,watch,templates,backtest=[],recent=[],visible=[],page=0,tab='watch',selected=new Set();
-let twoYears,fiveYears,years=2,periods=[],changing=false;
+let baseline,earlier,twoYears,fiveYears,years=2,periods=[],changing=false;
 let riskDays;
 function boardLabel(){
   return ['沪深主板',$('star').checked?'科创板':'',$('gem').checked?'创业板':''].filter(Boolean).join('、');
@@ -60,18 +60,37 @@ const input = i => $('f'+i);
 const same = keys => keys.length === selected.size && keys.every(k=>selected.has(k)) && fields.every((_,i)=>input(i).value==='');
 const gate = (r,threshold) => threshold<0 || (r.passed && r.score>=threshold);
 const pass = (r,keys) => keys.every(k=>factors[k][1](r));
+function anniversary(end,offset,extra=0){
+  const [y,m,d]=end.split('-').map(Number);
+  const last=new Date(Date.UTC(y-offset,m,0)).getUTCDate();
+  return new Date(Date.UTC(y-offset,m-1,Math.min(d,last)+extra)).toISOString().slice(0,10);
+}
+function rebuildHistory(){
+  const end=watch.end;
+  const key=r=>r.symbol+'/'+r.day;
+  const merged=new Map(baseline.records.map(r=>[key(r),r]));
+  for(const r of [...watch.archive,...watch.records])merged.set(key(r),r);
+  const records=[...merged.values()];
+  const windowFor=(n,rows)=>{
+    const start=anniversary(end,n,1);
+    return {start,end,records:rows.filter(r=>r.day>=start&&r.day<=end)};
+  };
+  twoYears=windowFor(2,records);
+  if(earlier)fiveYears=windowFor(5,records.concat(earlier.records));
+  historyData=years===5?fiveYears:twoYears;
+}
 function buildPeriods(){
   const {start,end}=historyData;
   periods=[{value:'all',start,end,label:'完整'+years+'年',match:()=>true}];
   if(years===5){
-    periods.push({value:'early',start,end:'2024-12-16',label:'较早3年',match:r=>r.day<twoYears.start},
+    periods.push({value:'early',start,end:anniversary(end,2),label:'较早3年',match:r=>r.day<twoYears.start},
       {value:'recent',start:twoYears.start,end,label:'最近2年',match:r=>r.day>=twoYears.start});
   }
-  for(let year=Number(end.slice(0,4)); year>Number(start.slice(0,4)); year--){
-    const from=(year-1)+'-12-17',to=year+'-12-16';
-    periods.push({value:String(year),start:from,end:to,label:from+' 至 '+to,match:r=>r.day>=from&&r.day<=to});
+  for(let i=0;i<years;i++){
+    const from=anniversary(end,i+1,1),to=anniversary(end,i);
+    periods.push({value:'year'+i,start:from,end:to,label:from+' 至 '+to,match:r=>r.day>=from&&r.day<=to});
   }
-  periods.push({value:'before',start,end:'2026-04-30',label:'截至 2026-04-30 已满十日',match:r=>finished(r)&&r.end<='2026-04-30'},
+  if(start<='2026-04-30')periods.push({value:'before',start,end:'2026-04-30',label:'截至 2026-04-30 已满十日',match:r=>finished(r)&&r.end<='2026-04-30'},
     {value:'after',start:'2026-05-01',end,label:'2026-05-01 起的金叉',match:after});
   $('period').replaceChildren(...periods.map(p=>new Option(p.label,p.value)));
 }
@@ -92,9 +111,10 @@ async function chooseYears(value){
         document.head.append(script);
       });
       const ext=await decode(window.shapeEarlier);
-      if(ext.split!==twoYears.start||ext.end!==twoYears.end||!ext.records.length||
+      if(ext.split!==baseline.start||ext.end!==baseline.end||!ext.records.length||
           ext.records.some(r=>r.day<ext.start||r.day>=ext.split))throw new Error('历史区间不一致');
-      fiveYears={...twoYears,start:ext.start,records:twoYears.records.concat(ext.records)};
+      earlier=ext;
+      rebuildHistory();
     }
     years=value;
     historyData=years===5?fiveYears:twoYears;
@@ -177,7 +197,8 @@ function update() {
   ].filter(Boolean).join('，');
   $('summary').innerHTML=`<div>${evidence}。</div><div>共 ${num(backtest.length)} 个信号，${backtest.length-s.n} 个不计入统计，有效信号分布在 ${s.days} 天。触及率 95% 参考区间为 ${s.ci}。${s.n<50?'<b class="warning">样本偏少，请谨慎解读。</b>':''}</div>`;
   const today=countIf(recent,r=>r.day===watch.end);
-  $('latest').textContent=`${watch.end.slice(5)} 入选 ${today} 只　·　近 30 日 ${recent.length} 次　↘`;
+  $('latest').textContent=`${watch.end.slice(5)} 入选 ${today} 只　·　近 30 个交易日 ${recent.length} 次　↘`;
+  renderWatchStatus();
   $('latest').disabled=false;
   const first=stats(group);
   const strong=stats(group.filter(r=>pass(r,['rs','atr'])));
@@ -204,13 +225,13 @@ function rebuildDates() {
   $('day').innerHTML='<option value="">'+(live?'近 30 个交易日':'所有月份')+'</option>'+days.map(d=>`<option value="${d}">${d} · ${counts[d]||0} 笔</option>`).join('');
   if(days.includes(chosen)) $('day').value=chosen;
   $('coverage').textContent=live?`截至 ${watch.end}，最新行情 ${watch.fresh}/${watch.total} 只，${watch.eligible} 只满 550 根日线。跟踪名单保留模板股，独立于回测区间。`:
-    '近'+years+'年 · '+$('period').selectedOptions[0].text+'。下方日期、状态和搜索只筛选列表，不改变上方统计。';
+    '近'+years+'年 · '+$('period').selectedOptions[0].text+' · 行情截至 '+historyData.end+'。未满十日显示截至当日的收盘净收益，暂不计入胜率。';
   filterList();
 }
 function filterList() {
-  const query=$('query').value.trim().toLowerCase(),state=$('outcome').value,order=$('order').value;
+  const query=$('query').value.replace(/\s/g,'').toLowerCase(),state=$('outcome').value,order=$('order').value;
   visible=(tab==='watch'?recent:backtest).filter(r=>r.day.startsWith($('day').value)&&
-    (r.symbol+r.name).toLowerCase().includes(query) && (!state || (state==='ok'?finished(r)&&r.hit:state==='miss'?finished(r)&&!r.hit:state==='loss'?finished(r)&&r.close10<0:!finished(r))));
+    (r.symbol+r.name).replace(/\s/g,'').toLowerCase().includes(query) && (!state || (state==='ok'?finished(r)&&r.hit:state==='miss'?finished(r)&&!r.hit:state==='loss'?finished(r)&&r.close10<0:!finished(r))));
   visible.sort((a,b)=>{
     const delta=order==='day'?0:order==='worst'?(a.close10??Infinity)-(b.close10??Infinity):(b[order]??-Infinity)-(a[order]??-Infinity);
     return delta||b.day.localeCompare(a.day)||(b.score||0)-(a.score||0);
@@ -219,7 +240,7 @@ function filterList() {
 }
 function outcome(r) {
   if(finished(r))return r.hit?'第 '+r.hit+' 日触及':'未触及';
-  if(r.state==='观察中')return r.hit?'已触及 · 观察中':'观察中 · '+r.elapsed+' 日';
+  if(r.state==='观察中')return (r.hit?'已触及 · ':'')+'观察中 · '+r.elapsed+' 日';
   return r.state;
 }
 function drawList() {
@@ -228,7 +249,7 @@ function drawList() {
     `<tr tabindex="0" data-index="${start+i}"><td>${esc(r.name)}<small>${r.symbol.slice(2)}</small></td><td>${r.day}</td><td><b>${fmt(r.score)}</b></td>
     <td>${r.passed?templates[r.nearest].name:'—'}</td><td>${fmt(r.rs)}</td><td>${pct(r.atr,2)}</td>
     <td class="${color(r.r5)}">${signed(r.r5)}</td><td>${pct(r.dd10,2)}</td><td>${r.hit?'<em>'+outcome(r)+'</em>':outcome(r)}</td>
-    <td class="${color(r.maximum)}">${signed(r.maximum)}</td><td class="${color(r.close10)}">${signed(r.close10)}</td></tr>`).join('');
+    <td class="${color(r.maximum)}">${signed(r.maximum)}</td><td class="${color(r.close10??r.current)}">${signed(r.close10??r.current)}<small>${finished(r)?'第 10 日':r.end?'截至 '+r.end.slice(5):''}</small></td></tr>`).join('');
   $('empty').hidden=!!visible.length;
   $('empty').textContent='当前条件与日期下没有匹配记录。可调整形态门槛、日期或附加条件。';
   $('count').textContent=`共 ${visible.length} 笔　·　${countIf(visible,finished)} 笔已满十日`;
@@ -237,12 +258,12 @@ function drawList() {
   $('csv').disabled=!visible.length;
 }
 function download() {
-  const lines=[['代码','名称','金叉日','形态分','模板','RS20','ATR14%','ER10','CMF10','上涨量占比%','三日量比','3日涨幅%','5日涨幅%','10日涨幅%','10日振幅%','5日回撤%','10日回撤%','MA40距MA60%','状态','次日开盘','目标价','首次触及日','最高净收益%','第十日净收益%','期间相对买价最低%']];
-  for(const r of visible) lines.push([r.symbol,r.name,r.day,r.score,r.passed?templates[r.nearest].name:'',r.rs,r.atr,r.er,r.cmf,r.upvol,r.recentVol,r.r3,r.r5,r.r10,r.amplitude,r.dd5,r.dd10,r.gap,outcome(r),r.buy,r.target,r.hitDate,r.maximum,r.close10,r.adverse]);
+  const lines=[['代码','名称','金叉日','形态分','模板','RS20','ATR14%','ER10','CMF10','上涨量占比%','三日量比','3日涨幅%','5日涨幅%','10日涨幅%','10日振幅%','5日回撤%','10日回撤%','MA40距MA60%','状态','次日开盘','目标价','首次触及日','最高净收益%','第十日净收益%','期间相对买价最低%','观察天数','观察截至','截至收盘净收益%']];
+  for(const r of visible) lines.push([r.symbol,r.name,r.day,r.score,r.passed?templates[r.nearest].name:'',r.rs,r.atr,r.er,r.cmf,r.upvol,r.recentVol,r.r3,r.r5,r.r10,r.amplitude,r.dd5,r.dd10,r.gap,outcome(r),r.buy,r.target,r.hitDate,r.maximum,r.close10,r.adverse,r.elapsed,r.end,r.current]);
   const body=lines.map(row=>row.map(v=>'"'+(typeof v==='string'&&/^[=+@\-\t\r]/.test(v)?"'":"")+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n');
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob(['\ufeff',body],{type:'text/csv;charset=utf-8'}));
-  a.download='金叉形态_'+(tab==='watch'?watch.end:'近'+years+'年_'+$('period').selectedOptions[0].text)+'_'+boardLabel()+'.csv';a.click();
+  a.download='14608选股策略_'+(tab==='watch'?watch.end:'近'+years+'年_'+$('period').selectedOptions[0].text)+'_'+boardLabel()+'.csv';a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 const groups=new Map();
@@ -258,7 +279,7 @@ async function barsFor(r) {
       script.onerror=()=>fail(new Error('无法加载 K 线'));
     });
     groups.set(id,loaded);
-    script.src='bars-'+id+'.js?v=1';
+    script.src='bars-'+id+'.js?v='+(id>=100000?watch.end:1);
     document.head.append(script);
     loaded.catch(()=>groups.delete(id));
   }
@@ -341,7 +362,7 @@ async function show(index,list=currentList) {
       if(r.buy)labels.push('蓝色 ▲ '+r.buyDate+' 开盘 '+fmt(r.buy,3));
       if(r.target)labels.push('红色虚线 · 目标 '+fmt(r.target,3));
       labels.push(outcome(r)+(r.hit?' '+r.hitDate:''));
-      if(r.current!=null)labels.push((finished(r)?'第十日':'最近')+'收盘净收益 '+signed(r.current));
+      if(r.current!=null)labels.push(r.end+' '+(finished(r)?'第十日':'')+'收盘净收益 '+signed(r.current));
     }else labels.push('已隐藏后续行情');
     $('timeline').innerHTML=labels.map(label=>'<span>'+esc(label)+'</span>').join('');
     $('features').innerHTML=[['三日涨幅',signed(r.r3)],['五日涨幅',signed(r.r5)],['十日涨幅',signed(r.r10)],['十日振幅',pct(r.amplitude)],
@@ -380,9 +401,60 @@ function onRow(id,callback){
   $(id).onclick=pick;
   $(id).onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();pick(e);}};
 }
+function renderWatchStatus(note=''){
+  const stamp=watch.updatedAt?'　·　'+watch.updatedAt.slice(5,16).replace('T',' ')+' 更新':'';
+  const gaps=watch.missing?'　·　'+watch.missing+' 笔观察缺行情':'';
+  $('watch-status').textContent='行情 '+watch.end+stamp+'　·　覆盖 '+watch.fresh+'/'+watch.total+gaps+note;
+}
+async function loadWatch(){
+  if(location.protocol==='file:'){
+    await new Promise((ok,fail)=>{
+      const s=document.createElement('script');
+      s.src='watch.js';s.onload=ok;s.onerror=fail;document.head.append(s);
+    });
+    return decode(window.shapeWatch);
+  }
+  const response=await fetch('watch.js?rev='+Math.floor(Date.now()/300000),{cache:'no-cache'});
+  if(!response.ok)throw new Error('每日跟踪数据请求失败');
+  const match=(await response.text()).match(/^\s*window\.shapeWatch="([a-zA-Z0-9+/=]+)";\s*$/);
+  if(!match)throw new Error('每日跟踪数据格式异常');
+  const next=await decode(match[1]);
+  if(!next.end||next.days?.at(-1)!==next.end||!Array.isArray(next.records))throw new Error('跟踪日期缺失');
+  return next;
+}
+let checking=false;
+async function checkWatch(){
+  if(checking||document.hidden||$('detail').open||changing)return;
+  checking=true;
+  try{
+    const next=await loadWatch();
+    if(next.end>watch.end||(next.end===watch.end&&next.updatedAt>(watch.updatedAt||''))){
+      const period=$('period').value;
+      verifyWatch(next);
+      watch=next;
+      for(const id of groups.keys())if(id>=100000)groups.delete(id);
+      rebuildHistory();
+      buildPeriods();
+      if(periods.some(p=>p.value===period))$('period').value=period;
+      update();
+    }else renderWatchStatus();
+  }catch{
+    renderWatchStatus('　·　更新未通过检查，保留上次结果');
+  }finally{checking=false;}
+}
+function verifyWatch(data){
+  if(data.end<baseline.end||!Array.isArray(data.archive)||data.days.at(-1)!==data.end)
+    throw new Error('每日数据与回测版本不匹配');
+  for(const row of data.records){
+    if((row.state==='待开盘'&&row.day!==data.end)||
+       (row.state==='观察中'&&(row.end!==data.end||row.bars?.at(-1)?.[0]!==data.end)))
+      throw new Error('观察窗口未更新');
+  }
+}
 async function init(){
   if(location.protocol==='file:') document.querySelectorAll('header a[href="../../"]').forEach(a=>a.href='https://gg1839587690-lab.github.io/stock-screener-pages/');
-  [historyData,watch]=await Promise.all([decode(window.shapeHistory),decode(window.shapeWatch)]);
+  [baseline,watch]=await Promise.all([decode(window.shapeHistory),loadWatch()]);
+  verifyWatch(watch);
   if(!Array.isArray(window.shapeSTDays))throw new Error('ST 历史记录未加载');
   riskDays=new Set(window.shapeSTDays);
   const options=new URLSearchParams(location.search);
@@ -390,7 +462,7 @@ async function init(){
     $(key).checked=options.get(key)!=='0';
     $(key).onchange=()=>{update();saveOptions();};
   }
-  twoYears=historyData;
+  rebuildHistory();
   buildPeriods();
   $('years').onclick=e=>{if(e.target.dataset.years)chooseYears(Number(e.target.dataset.years));};
   onRow('splits',i=>{
@@ -398,7 +470,7 @@ async function init(){
     update();setTab('history');
     $('dates').scrollIntoView();
   });
-  templates=historyData.refs.map(t=>({...historyData.records.find(r=>r.symbol===t.symbol&&r.day===t.day),...t}));
+  templates=baseline.refs.map(t=>({...baseline.records.find(r=>r.symbol===t.symbol&&r.day===t.day),...t}));
   cards();
   $('presets').innerHTML=presets.map(([n],i)=>`<button data-preset="${i}">${n}</button>`).join('');
   $('presets').onclick=e=>{const p=presets[e.target.dataset.preset];if(p){activate(p[2],p[1]);saveOptions();}};
@@ -440,6 +512,10 @@ async function init(){
   else update();
   const requested=options.get('years');
   if(['2','5'].includes(requested))await chooseYears(Number(requested));
+  if(location.protocol!=='file:'){
+    document.addEventListener('visibilitychange',checkWatch);
+    window.setInterval(checkWatch,300000);
+  }
 }
 init().catch(error=>{$('loading').hidden=false;$('loading').textContent='样本读取失败，请刷新页面或使用新版 Chrome、Edge、Safari。';console.error(error);});
 

@@ -2,7 +2,8 @@ const intradayElement = id => document.getElementById(id);
 const staticArchive = document.body.dataset.staticArchive === 'true';
 
 async function archiveJson(path) {
-  const response = await fetch(path);
+  const revision = path.startsWith('archive/status/') ? Math.floor(Date.now()/300000) : cacheRevision;
+  const response = await fetch(path+'?rev='+encodeURIComponent(revision), {cache:'no-cache'});
   if (!response.ok) throw new Error('此数据未包含在已发布的档案中。');
   const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
   return new Response(stream).json();
@@ -21,7 +22,7 @@ function intradayNode(tag, text) {
 }
 
 function showStockIntraday(stock, runId, target) {
-  const key = stock ? `${runId}/${stock.symbol}/${target}` : '';
+  const key = stock ? `${runId}/${stock.symbol}/${target}/${staticArchive ? cacheRevision : ''}` : '';
   if (key === intradayContextKey && stock) return;
   intradayContextKey = key;
   intradayRequest++;

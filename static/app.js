@@ -50,6 +50,8 @@ function renderUpdateBatch(batch) {
   $('global-update-items').replaceChildren(...batch.items.map(item => {
     const node = element('div', null, `update-item state-${item.state}`);
     node.append(element('strong', item.name), element('span', names[item.state] || item.state));
+    if ((staticArchive || item.strategy_id === 'shapes-14608' || item.missing_intraday) && item.message)
+      node.append(element('small', item.message));
     if (item.matched != null) node.append(element('small', `入选 ${item.matched}只`));
     if (item.state === 'running' && item.total) node.append(element('small', `${item.done}/${item.total}`));
     return node;
@@ -983,7 +985,7 @@ async function refresh() {
     }
     archives = status.archives;
     strategyRuns = status.runs;
-    cacheRevision = status.runs[0] ? `${status.runs[0].id}/${status.runs[0].state}` : '';
+    cacheRevision = status.published_at || (status.runs[0] ? `${status.runs[0].id}/${status.runs[0].state}` : '');
     latestRunning = Boolean(status.active_job) || status.update_batch?.state === 'running';
     renderUpdateBatch(status.update_batch);
     const visibleRuns = staticArchive ? status.runs : status.runs.filter(run => run.version === definition.version);
@@ -1016,7 +1018,7 @@ async function refresh() {
       notice(`${definition.name}尚无筛选记录，可点击“更新全部策略”或“补算本策略近30天”。`);
     }
   } catch (error) {
-    notice(`连接本地服务失败。${error.message}。请重新双击启动文件。`, 'error');
+    notice(staticArchive ? '读取最新档案失败，请稍后刷新。' : `连接本地服务失败。${error.message}。请重新双击启动文件。`, 'error');
   } finally {
     busy = false;
     if (refreshQueued) {
@@ -1256,3 +1258,8 @@ document.addEventListener('keydown', event => {
 });
 refresh();
 if (!staticArchive) setInterval(refresh, 5000);
+else {
+  const checkArchive = () => { if (!document.hidden) refresh(); };
+  document.addEventListener('visibilitychange', checkArchive);
+  setInterval(checkArchive, 300000);
+}

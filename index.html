@@ -6,8 +6,8 @@
   <title>均线研究室 · A股收盘选股</title>
   <link rel="stylesheet" href="static/style.css">
   <script src="static/vendor/echarts.min.js" defer></script>
-  <script src="static/intraday.js" defer></script>
-  <script src="static/app.js" defer></script>
+  <script src="static/intraday.js?v=14608" defer></script>
+  <script src="static/app.js?v=14608" defer></script>
 </head>
 <body data-shared-view="true" data-static-archive="true">
   <aside class="sidebar">
@@ -15,7 +15,7 @@
     <div class="side-label">工作空间</div>
     <a class="nav-item active" href="#overview"><span>▦</span> 收盘选股</a>
     <a class="nav-item" href="static/swing/index.html"><span>↗</span> 金叉回测</a>
-    <a class="nav-item" href="static/shapes/index.html"><span>⌁</span> 金叉形态选股</a>
+    <a class="nav-item" href="static/shapes/index.html"><span>⌁</span> 14608选股策略</a>
     <a id="review-nav" class="nav-item" href="#short-review" hidden><span>◷</span> 短线复盘</a>
     <a class="nav-item" href="#rules"><span>≋</span> 策略规则</a>
     <div class="side-bottom"><span class="local-dot"></span> 公开档案 · GitHub Pages<small>沪深北 A 股 / 前复权 / 日线</small></div>
@@ -24,7 +24,7 @@
     <header class="topbar"><div class="strategy-picker"><div id="strategy-categories" class="strategy-categories" role="group" aria-label="策略类别"><button data-category="trend" class="active" aria-pressed="true">趋势策略</button><button data-category="short-term" aria-pressed="false">短线策略</button></div><label for="strategy">我的策略</label><select id="strategy"><option value="ma-pullback">均线多头回调</option></select><small id="strategy-version">独立保存策略与历史记录</small></div><div class="topbar-actions"><button id="share-page" class="secondary">分享网页</button><span id="schedule" class="top-tag">手动更新可用</span></div></header>
     <section class="heading">
       <div><h1 id="strategy-title">均线多头回调</h1><p id="strategy-summary">中长期均线多头排列，短期均线回调，近10日守住MA40。</p></div>
-      <div class="actions"><a class="secondary study-mobile" href="static/shapes/index.html">金叉形态选股</a><a class="secondary study-mobile" href="static/swing/index.html">金叉回测</a><button id="refresh" class="primary">↻ <span>更新全部策略</span></button><button id="force" class="secondary" title="重新获取行情并更新全部策略">强制刷新全部</button></div>
+      <div class="actions"><a class="secondary study-mobile" href="static/shapes/index.html">14608选股策略</a><a class="secondary study-mobile" href="static/swing/index.html">金叉回测</a><button id="refresh" class="primary">↻ <span>更新全部策略</span></button><button id="force" class="secondary" title="重新获取行情并更新全部策略">强制刷新全部</button></div>
     </section>
     <div class="shared-view-note">只读档案 · 交易日范围 2026-11-19 至 2026-12-18</div>
     <section id="notice" class="notice" role="status">正在读取已发布的选股记录…</section>

@@ -1,6 +1,8 @@
 nav div { gap:24px }
 #latest { background:var(--teal); color:white; font-size:14px; padding:13px 20px; border-radius:9px; font-weight:600 }
 #latest:hover { background:#005c54 }
+.watch-header { display:grid; justify-items:end; gap:7px }
+.watch-header #watch-status { color:var(--muted); font-size:12px }
 #loading,#empty { padding:30px 16px; text-align:center; color:var(--muted) }
 .version-bar { justify-content:space-between }
 .controls { padding:18px 26px }
@@ -75,6 +77,7 @@ td em { font-style:normal; background:var(--pale); color:var(--teal); border-rad
   nav div { gap:13px }
 }
 @media(max-width:760px) {
+  .watch-header { width:100%; justify-items:center }
   #presets { display:grid; grid-template-columns:repeat(3,1fr) }
   nav div { gap:4px; font-size:12px }
   #latest { width:100%; padding:11px }

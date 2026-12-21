@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>金叉形态选股 · 均线研究室</title>
+  <title>14608选股策略 · 均线研究室</title>
   <link rel="stylesheet" href="../swing/study.css?v=2">
-  <link rel="stylesheet" href="shape.css?v=3">
+  <link rel="stylesheet" href="shape.css?v=4">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23006c61'/%3E%3Cpath d='M5 17Q10 5 16 17T27 17' fill='none' stroke='white' stroke-width='3'/%3E%3C/svg%3E">
   <script defer src="../vendor/echarts.min.js"></script>
   <script defer src="history.js?v=1"></script>
   <script defer src="st-days.js?v=1"></script>
-  <script defer src="watch.js"></script>
-  <script defer src="shape.js?v=3"></script>
+  <script defer src="shape.js?v=5"></script>
 </head>
 <body>
 <header><nav>
@@ -21,10 +21,13 @@
 <main id="top">
   <div class="heading row">
     <div><p class="eyebrow">沪深 A 股　/　MA14 上穿 MA60　/　形态与动量</p>
-      <h1>金叉形态选股</h1>
+      <h1>14608选股策略</h1>
       <p>金叉日收盘确认，次日开盘模拟买入。观察十个交易日内净收益能否触及 10%。</p>
     </div>
-    <button id="latest" type="button" title="查看近 30 个交易日入选记录" disabled>正在同步跟踪数据…</button>
+    <div class="watch-header">
+      <button id="latest" type="button" title="查看近 30 个交易日入选记录" disabled>正在同步跟踪数据…</button>
+      <p id="watch-status" role="status"></p>
+    </div>
   </div>
   <div id="loading" role="status">正在读取金叉样本…</div>
   <div id="report" hidden>
@@ -65,12 +68,12 @@
       <details id="annual">
         <summary>逐年表现 <span id="year-note"></span></summary>
         <div class="scroll"><table id="splits"><thead><tr><th>金叉日期 · 点击查看</th><th>触及 / 有效</th><th>十日内触及率</th><th>第十日仍达标</th><th>第十日收益中位数</th><th>曾浮亏 ≥10%</th></tr></thead><tbody></tbody></table></div>
-        <p class="caption">按金叉日分组，每段从 12 月 17 日到次年 12 月 16 日。跨段信号继续观察满十个交易日，统计截止日之后的行情不参与。表中保留所选周期的全部分段，方便对比同一策略。</p>
+        <p class="caption">按金叉日分组，从最新收盘日倒推，每段一年。跨段信号继续观察满十个交易日，统计截止日之后的行情不参与。表中保留所选周期的全部分段，方便对比同一策略。</p>
       </details>
     </section>
     <section id="list">
       <div class="row section-title">
-        <div><h2>选股记录</h2><p id="coverage"></p></div>
+        <div><h2>选股记录</h2><p id="coverage"></p><p>每天 20:30（北京时间）启动收盘筛选，非交易日沿用最近收盘。每日跟踪、近2年和近5年回测同步滚动。</p></div>
         <div class="switch" id="tabs"><button data-tab="watch" aria-pressed="true">近期跟踪</button><button data-tab="history" aria-pressed="false">回测样本</button></div>
       </div>
       <div class="panel">
@@ -82,7 +85,7 @@
           <button id="csv" class="link">导出 CSV ↓</button>
         </div>
         <div class="scroll">
-          <table id="signals"><thead><tr><th>股票 · 点击看 K 线</th><th>金叉日</th><th>相似度</th><th>最近模板</th><th>RS20</th><th>ATR14%</th><th>5 日涨幅</th><th>10 日回撤</th><th>净 10% 目标</th><th>最高净涨幅</th><th>第十日净收益</th></tr></thead><tbody></tbody></table>
+          <table id="signals"><thead><tr><th>股票 · 点击看 K 线</th><th>金叉日</th><th>相似度</th><th>最近模板</th><th>RS20</th><th>ATR14%</th><th>5 日涨幅</th><th>10 日回撤</th><th>净 10% 目标</th><th>最高净涨幅</th><th>收盘净收益</th></tr></thead><tbody></tbody></table>
         </div>
         <div id="empty" hidden></div>
         <div class="paging row"><span id="count"></span><div><button class="outline" id="prev">上一页</button><span id="page"></span><button class="outline" id="next">下一页</button></div></div>
@@ -120,8 +123,8 @@
           <p>N 日涨幅按当日收盘相对 N 个交易日前收盘计算。十日区间振幅为最高价除以最低价减一。最大回撤按最近 N 个收盘价从先前峰值到此后低点的最大跌幅计算。五日无回撤指五个收盘价依次不下降，盘中仍可能下跌。</p>
         </details>
         <details open><summary>净 10% 如何验证？为什么不能保证盈利？</summary>
-          <p>两组回测共用 2026-12-16 的截止日、期末股票池和交易规则。近2年始于 2024-12-17，共 485 个交易日。近5年始于 2021-12-17，共 1,211 个交易日，包含近2年的全部信号。历史行情提前取数用于计算 MA550，只允许已有 550 根有效日线的股票参与。更早三年的信号也使用同一组事后选定的模板。</p>
-          <p>近期跟踪随收盘选股更新，展示最近 30 个交易日，使用系统缓存的前复权行情。免费行情源与复权精度差异可能影响临界值。</p>
+          <p>两组回测均截至最新已更新的收盘日，按金叉日向前取两年或五年，近5年包含近2年的全部信号。历史行情提前取数用于计算 MA550，只允许已有 550 根有效日线的股票参与。更早三年的信号也使用同一组事后选定的模板。</p>
+          <p>近期跟踪展示最近 30 个交易日。保留入选当天的指标，每次更新用系统缓存的前复权行情补充新信号、观察期收益和 K 线。免费行情源与复权精度差异可能影响临界值。</p>
           <p>买入日为第 1 日，按次日开盘价加 0.081% 成本买入。遵守 A 股 T+1，第 2 至第 10 日任一日最高价扣除 0.131% 卖出成本后达到净收益 10%，计为触及。第十日收盘净收益独立计算，假定一直持有。这里没有使用原回测的 MA5 或 MA14 跌破离场规则。</p>
           <p>固定排除北交所和 92 开头的股票。回测还排除期末简称或金叉日为 ST、*ST 的股票。深市按深交所证券简称变更记录还原，沪市根据新浪曾用名和金叉日前后的上交所公告简称核对，遇到变化再查正式生效日。历史标记可能有遗漏。期末简称筛选包含事后信息，可能影响回测结果。近期跟踪使用收盘快照里的股票简称。</p>
           <p>科创板与创业板可独立勾选，同时取消则仅看沪深主板。板块范围同步作用于回测、条件对比和近期跟踪。RS20 沿用原全市场研究池排名，切换板块后保持不变。八张模板用于对照，不随板块筛选变化。</p>
