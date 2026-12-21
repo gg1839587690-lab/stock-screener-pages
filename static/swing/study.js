@@ -10,8 +10,18 @@ const mean = values => values.length ? values.reduce((a, b) => a + b, 0) / value
 const label = id => $(id).selectedOptions[0].textContent;
 const pageSize = 15;
 let archive, study, quotes, monthsChart, histChart;
-let version = 'revised';
-let exit = 5;
+const strategies = {
+  mask:['策略1','长均线多头','MA120 > MA250 > MA550'],
+  revised:['策略2','短中长均线多头','收盘价 > MA5 > MA14 > MA60 > MA120 > MA250 > MA550'],
+  momentum:['策略3','市场普涨与个股量价确认','策略2 + 上证指数站上 MA60，市场广度 ≥ 85%，RS20 ≥ 80，MA40 相对 MA60 偏离 −4% 至 +1%，量比 1 至 2，CMF10 ≥ 0.15']
+};
+const periods = {
+  all:['2021-12-17','2026-12-16'], train:['2021-12-17','2024-12-16'],
+  test:['2024-12-17','2026-12-16'],first:['2024-12-17','2025-12-16'],
+  last:['2025-12-17','2026-12-16'],recent:['2026-06-17','2026-12-16']
+};
+let version = 'momentum';
+let exit = 14;
 let expanded = false;
 let rows = [], visible = [], page = 0, currentIndex = 0;
 let reveal = true;
@@ -46,11 +56,19 @@ function pressed(id, value) {
     button.setAttribute('aria-pressed', Object.values(button.dataset)[0] === String(value));
   }
 }
-function dateAllowed(row) {
-  if ($('period').value === 'train') return row.reason ? row.signal <= '2025-12-16' : row.sell && row.sell <= '2025-12-16';
-  if ($('period').value === 'test') return row.signal > '2025-12-16';
-  if ($('period').value === 'recent') return row.signal > '2026-06-16';
-  return true;
+function dateAllowed(row,period) {
+  const [start,end]=periods[period];
+  return row.signal>=start && row.signal<=end &&
+    (end===archive.audit.end || row.reason || (row.sell && row.sell<=end));
+}
+function monthRange() {
+  const [start,end]=periods[$('period').value], keys=[];
+  const date=new Date(start.slice(0,7)+'-01T00:00:00Z');
+  while(date.toISOString().slice(0,10)<=end){
+    keys.push(date.toISOString().slice(0,7));
+    date.setUTCMonth(date.getUTCMonth()+1);
+  }
+  return keys;
 }
 function trade(row, id) {
   if (row.reason) return {...row, id, mask: row[version], result: null};
@@ -70,6 +88,7 @@ function summarize(items) {
     n, wins: wins.length, rate: n ? wins.length / n : null, avg: mean(values),
     median: n ? (values[Math.floor(n / 2)] + values[Math.floor((n - 1) / 2)]) / 2 : null,
     holding: mean(items.map(r => r.days)), ratio, gain: mean(wins), loss: mean(losses),
+    withoutBest: mean(values.slice(0,-1)), trimmed: mean(values.slice(0,-3)),
   };
 }
 function metric(name, value, note, style) {
@@ -77,7 +96,7 @@ function metric(name, value, note, style) {
   box.append(element('strong', value, style), element('small', note));
   return box;
 }
-function renderStats(s, otherBase) {
+function renderStats(s, closed) {
   $('metrics').replaceChildren(
     metric('胜率', pct(s.rate), count(s.wins) + ' 笔盈利 / ' + count(s.n) + ' 笔平仓'),
     metric($('cost').value === 'net' ? '单笔平均净收益' : '单笔平均毛收益', signed(s.avg), '中位数 ' + signed(s.median), tone(s.avg)),
@@ -87,15 +106,66 @@ function renderStats(s, otherBase) {
   const index = Number($('rule').value);
   const base = stats[0];
   const mode = index >= study.firstRound ? '事后探索 · ' : '';
-  const versionName = version === 'revised' ? '修正版' : '原版';
+  const versionName = strategies[version][0];
   const period = versionName + ' · ' + label('period') + ' · MA' + exit + ' 离场 · ' + label('cost');
   $('compare-note').textContent = period + '。MA60 上行指高于 10 个交易日前。';
   $('sample-note').textContent = period + ' · ' + study.rules[index] + '。点击整行查看买卖过程。';
-  const details = index === 0
-    ? '同区间、同离场方式下，' + (version === 'revised' ? '原版' : '修正版') +
-      '胜率为 ' + pct(otherBase.rate) + '，单笔平均收益为 ' + signed(otherBase.avg) + '。'
-    : '对比本版基础条件，胜率变化 ' + ((s.rate - base.rate) * 100).toFixed(2) + ' 个百分点，单笔平均收益变化 ' + ((s.avg - base.avg) * 100).toFixed(2) + ' 个百分点。';
-  $('summary').textContent = mode + study.rules[index] + '　' + details + '按每笔等权统计，未模拟账户资金分配。';
+  const days=new Set(closed.map(r=>r.signal)).size;
+  const difference=index&&s.n&&base.n?'较本策略基础条件，均值变化 '+((s.avg-base.avg)*100).toFixed(2)+' 个百分点。':'';
+  const target=$('cost').value!=='net'?'当前显示毛收益，切回含费口径查看 4% 目标。':
+    !s.n?'暂无平仓交易。':s.avg>=.04?'历史均值达到 4% 目标。':'历史均值距 4% 目标还差 '+((.04-s.avg)*100).toFixed(2)+' 个百分点。';
+  const best=closed.reduce((top,r)=>!top||r.result>top.result?r:top,null);
+  const trimmed=s.n>1?'剔除收益最高的一笔（'+best.name+' '+signed(best.result)+'），均值为 '+signed(s.withoutBest)+
+    (s.n>3?'，剔除最高三笔后为 '+signed(s.trimmed):'')+'。':'';
+  $('summary').textContent=mode+study.rules[index]+'　'+target+difference+trimmed+
+    count(s.n)+' 笔平仓来自 '+count(days)+' 个金叉日。'+(version==='momentum'?'策略3 经事后筛选，样本少且同日信号集中，尚无独立验证。':'每笔等权，未模拟账户资金分配。');
+  const [start,end]=periods[$('period').value];
+  $('time-note').textContent=start+' 至 '+end+'　·　'+count(rows.length)+' 条记录　·　'+
+    rows.filter(r=>r.reason).length+' 笔未买入　·　'+rows.filter(r=>!r.reason&&!r.sell).length+' 笔期末持仓　·　统计只含已平仓交易';
+}
+function monthStats(closed) {
+  const months=new Map();
+  for(const item of closed){
+    const key=item.signal.slice(0,7);
+    if(!months.has(key))months.set(key,[]);
+    months.get(key).push(item.result);
+  }
+  const means=[...months.values()].map(mean);
+  return {months,up:means.filter(x=>x>0).length,down:means.filter(x=>x<0).length};
+}
+function renderBench(closed){
+  $('bench-note').textContent=label('period')+' · MA'+exit+' 离场 · '+label('cost')+'。三套策略均按基础条件比较，点击一行切换并清除附加条件。';
+  $('bench').replaceChildren(...Object.entries(strategies).map(([id,[name,title]])=>{
+    const group=closed.filter(r=>r[exit][id]&1), s=summarize(group);
+    const {months,up}=monthStats(group);
+    const tr=actionRow(()=>{setVersion(id);$('overview').scrollIntoView();});
+    if(id===version)tr.className='active';
+    tr.append(element('td',name+' · '+title),element('td',count(s.n)),element('td',pct(s.rate)),
+      element('td',signed(s.avg),tone(s.avg)),element('td',signed(s.median),tone(s.median)),
+      element('td',signed(s.trimmed),tone(s.trimmed)),element('td',up+' / '+months.size));
+    return tr;
+  }));
+}
+function renderResearch(){
+  const legs=archive.records.filter(r=>!r.reason&&r[exit].sell&&r[exit].steps).map(r=>({
+    signal:r.signal, sell:r[exit].sell, days:r[exit].days, steps:r[exit].steps, result:(1+r[exit].ret)*.99869/1.00081-1
+  }));
+  $('research-note').textContent='MA'+exit+' 离场 · 固定显示含费净收益，各阶段均按独立持仓去重。此表只随离场线变化。';
+  $('stages').replaceChildren(...archive.versions.steps.rules.map((name,i)=>{
+    const tr=element('tr');
+    tr.append(element('td',name));
+    for(const p of ['train','test','all']){
+      const group=legs.filter(r=>(r.steps&(1<<i))&&dateAllowed(r,p));
+      const value=mean(group.map(r=>r.result));
+      tr.append(element('td',signed(value)+' / '+group.length,tone(value)));
+    }
+    return tr;
+  }));
+  const final=legs.filter(r=>r.steps&8);
+  const out=final.filter(r=>dateAllowed(r,'test'));
+  const s=summarize(final);
+  $('validation').textContent='策略3 五年均值 '+signed(s.avg)+'，中位数 '+signed(s.median)+'，最近两年均值 '+signed(mean(out.map(r=>r.result)))+
+    '。去掉收益最高三笔后，五年均值 '+signed(s.trimmed)+'。首轮候选先用较早三年选择条件，其余步骤已参考最近两年表现，不能据此确认未来能稳定赚取 4%。';
 }
 function chartBase(categories) {
   return {
@@ -109,26 +179,28 @@ function chartBase(categories) {
   };
 }
 function renderGraphs(closed) {
-  const months = new Map();
+  const {months,up,down}=monthStats(closed);
   const bins = [0, 0, 0, 0, 0, 0];
   for (const item of closed) {
-    const key = item.signal.slice(0, 7);
-    if (!months.has(key)) months.set(key, []);
-    months.get(key).push(item.result);
     const idx = [-.1, -.05, 0, .05, .1].findIndex(bound => item.result < bound);
     bins[idx < 0 ? 5 : idx]++;
   }
-  const keys = [...months.keys()].sort();
+  const keys = monthRange();
+  $('month-note').textContent='按金叉月分组，点击柱形查看样本。每笔等权，非账户月收益。';
+  $('month-counts').replaceChildren(element('b','盈利 '+up+' 个月','up'),element('b','亏损 '+down+' 个月','down'),
+    element('span','无平仓样本 '+(keys.length-months.size)+' 个月'+(months.size>up+down?' · 持平 '+(months.size-up-down)+' 个月':'')));
   const monthOption = chartBase(keys);
   monthOption.xAxis.axisLabel.formatter = day => day.slice(2).replace('-', '/');
   monthOption.yAxis.axisLabel.formatter = '{value}%';
   monthOption.tooltip.formatter = args => {
-    const key = args[0].name;
+    const key = args[0]?.name;
+    if(!key||!months.has(key))return (key||'')+'　无平仓样本';
     const returns = months.get(key);
     return key + '　' + returns.length + ' 笔<br>单笔平均 ' + signed(mean(returns)) + '<br>胜率 ' + pct(returns.filter(r => r > 0).length / returns.length);
   };
   monthOption.series = [{type: 'bar', barMaxWidth: 30, barMinHeight: 2, cursor: 'pointer',
     data: keys.map(key => {
+      if(!months.has(key))return null;
       const value = mean(months.get(key)) * 100;
       return {value, itemStyle: {color: value > 0 ? positive : negative, borderRadius: 3}};
     })}];
@@ -137,7 +209,7 @@ function renderGraphs(closed) {
   const histOption = chartBase(labels);
   histOption.xAxis.axisLabel.interval = 0;
   histOption.xAxis.axisLabel.fontSize = 10;
-  histOption.tooltip.formatter = args => args[0].name + '　' + count(args[0].value) + ' 笔<br>占比 ' + pct(args[0].value / closed.length);
+  histOption.tooltip.formatter = args => args[0].name + '　' + count(args[0].value) + ' 笔<br>占比 ' + pct(closed.length ? args[0].value / closed.length : null);
   histOption.series = [{type: 'bar', barMaxWidth: 48, cursor: 'default', label: {show: true, position: 'top', fontSize: 10, color: '#405755'},
     data: bins.map((value, i) => ({value, itemStyle: {color: i < 3 ? negative : positive, borderRadius: [4, 4, 0, 0]}}))}];
   histChart.setOption(histOption, true);
@@ -147,7 +219,7 @@ function renderComparison() {
   const fragment = document.createDocumentFragment();
   stats.forEach((s, index) => {
     const featured = ['base', 'rising60', 'volume', 'near60', 'slope_near', 'slope_quiet'];
-    if (!expanded && index !== selected && !featured.includes(study.keys[index])) return;
+    if (!expanded && index !== selected && (version==='momentum'?index>5:!featured.includes(study.keys[index]))) return;
     const tr = actionRow(() => {
       $('rule').value = index;
       render();
@@ -165,13 +237,16 @@ function renderComparison() {
 }
 function render() {
   pressed('exit', exit);
-  const candidates = archive.records.map(trade).filter(dateAllowed);
+  const candidates = archive.records.map(trade).filter(r=>dateAllowed(r,$('period').value));
   const closed = candidates.filter(r => r.result != null);
   stats = study.rules.map((_, i) => summarize(closed.filter(r => r.mask & (1 << i))));
   rows = candidates.filter(r => r.mask & (1 << Number($('rule').value)));
-  const otherVersion = version === 'revised' ? 'mask' : 'revised';
-  renderStats(stats[Number($('rule').value)], summarize(closed.filter(r => r[exit][otherVersion] & 1)));
-  renderGraphs(rows.filter(r => r.result != null));
+  const trades=rows.filter(r=>r.result!=null);
+  renderStats(stats[Number($('rule').value)],trades);
+  renderGraphs(trades);
+  renderBench(closed);
+  renderResearch();
+  renderFindings(trades);
   renderComparison();
   const months = [...new Set(rows.map(r => r.signal.slice(0, 7)))].sort().reverse();
   $('month').replaceChildren(new Option('全部月份', ''), ...months.map(m => new Option(m, m)));
@@ -191,10 +266,12 @@ function filter() {
   visible = rows.filter(r => {
     if (text && !(r.name + r.code).toLowerCase().replace(/\s/g, '').includes(text)) return false;
     if (month && !r.signal.startsWith(month)) return false;
+    if (state === 'all') return true;
     if (state === 'skip') return r.reason;
     if (r.reason) return false;
+    if (state === 'closed') return !!r.sell;
     if (state === 'open') return !r.sell;
-    if (state === 'early') return r.trigger === r.buy;
+    if (state === 'early') return !!r.sell && r.trigger === r.buy;
     if (state === 'gain') return r.result > 0;
     if (state === 'loss') return r.result < 0;
     return true;
@@ -237,10 +314,10 @@ function renderPage() {
   $('download').disabled = !visible.length;
 }
 function download() {
-  const lines = [['代码','期末简称','金叉日','版本','附加条件','离场线','买入日','买入价','收盘跌破日','卖出日','卖出价','持有交易日',label('cost') + '收益率(%)','状态','距MA60(%)','相对前5日均量(倍)']];
-  visible.forEach(r => lines.push([r.code, r.name, r.signal, version === 'revised' ? '修正版' : '原版', study.rules[$('rule').value], 'MA' + exit, r.buy,
+  const lines = [['代码','期末简称','金叉日','策略','附加条件','离场线','买入日','买入价','收盘跌破日','卖出日','卖出价','持有交易日',label('cost') + '收益率(%)','状态','距MA60(%)','相对前5日均量(倍)','市场广度(%)','RS20','MA40偏离MA60(%)','CMF10','ATR14(%)']];
+  visible.forEach(r => lines.push([r.code, r.name, r.signal, strategies[version][0], study.rules[$('rule').value], 'MA' + exit, r.buy,
     r.price?.toFixed(5), r.trigger, r.sell, r[exit]?.price?.toFixed(5), r.days, r.sell ? (100*r.result).toFixed(5) : '',
-    r.reason || (r.sell ? '已平仓' : '期末持仓'), (r.gap * 100).toFixed(4), r.ratio]));
+    r.reason || (r.sell ? '已平仓' : '期末持仓'), (r.gap * 100).toFixed(4), r.ratio, r.breadth,r.rs,r.gap40,r.cmf,r.atr]));
   function escapeCell(value) {
     const content = String(value ?? '').replaceAll('"', '""');
     return '"' + (/^[=+@]/.test(content) ? "'" : '') + content + '"';
@@ -248,7 +325,7 @@ function download() {
   const csv = lines.map(line => line.map(escapeCell).join(',')).join('\r\n');
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob(['\ufeff', csv], {type: 'text/csv;charset=utf-8'}));
-  link.download = (version === 'revised' ? '修正版' : '原版') + '金叉样本-MA' + exit + '-' + $('period').value + '.csv';
+  link.download = (strategies[version][0]) + '金叉样本-MA' + exit + '-' + $('period').value + '.csv';
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 3000);
 }
@@ -270,7 +347,7 @@ window.loadBars = async (number, data) => {
   }
 };
 async function barsFor(id) {
-  const number = id % 96;
+  const number = archive.records[id].bucket ?? id % 96;
   if (chartGroups.has(number)) return chartGroups.get(number)[id];
   if (!pending.has(number)) {
     const script = document.createElement('script');
@@ -299,12 +376,15 @@ function explain(row, bars) {
     if (row.trigger) timeline.append(element('span', '跌破 ' + row.trigger));
     if (row.sell) timeline.append(element('span', '卖出 ' + row.sell + ' · ' + price(row[exit].price)));
   }
-  const alignment = version === 'revised'
+  const alignment = version !== 'mask'
     ? '当日收盘、MA5、MA14、MA60、MA120、MA250、MA550 依次为 ' + [signal[2], ...signal.slice(6, 12)].map(price).join(' > ')
     : '当日 MA14 / MA60 为 ' + price(signal[7]) + ' / ' + price(signal[8]) +
       '，MA120、MA250、MA550 依次为 ' + signal.slice(9, 12).map(price).join(' > ');
   $('explain').textContent = '金叉前一天 MA14 / MA60 为 ' + price(previous[7]) + ' / ' + price(previous[8]) +
     '。' + alignment + '。当日收盘偏离 MA60 ' + signed(row.gap) + '，成交量是前 5 日均量的 ' + row.ratio.toFixed(2) + ' 倍。';
+  if(version==='momentum'){
+    $('explain').textContent+=' 上证指数高于 MA60，市场广度 '+row.breadth.toFixed(2)+'%，RS20 '+row.rs.toFixed(2)+'，MA40 相对 MA60 偏离 '+row.gap40.toFixed(2)+'%，CMF10 '+row.cmf.toFixed(3)+'，ATR14% '+row.atr.toFixed(2)+'%。';
+  }
   let note = '当前只显示截至金叉日的行情。观察均线斜率、股价位置和成交量后，切换到完整交易查看结果。';
   if (reveal && row.reason) {
     note = row.reason === '待买' ? '这是样本截止日的金叉，下一交易日开盘价尚未纳入本次回测。' : row.reason + '，跳过此次买入。';
@@ -417,38 +497,38 @@ async function openTrade(index) {
     console.error(error);
   }
 }
-function preset(period, rule, state, sort) {
-  exit = period;
-  $('cost').value = 'net';
-  $('period').value = 'all';
-  $('rule').value = rule;
-  render();
-  $('state').value = state;
-  $('sort').value = sort;
+function renderFindings(closed){
+  const early=closed.filter(r=>r.buy===r.trigger);
+  $('early-note').textContent=closed.length?early.length+' 笔在买入当日收盘跌破 MA'+exit+'，占 '+pct(early.length/closed.length)+'，这组平均收益 '+signed(mean(early.map(r=>r.result)))+'。':'暂无平仓样本。';
+  $('early').disabled=!early.length;
+  const sorted=closed.map(r=>r.result).sort((a,b)=>b-a);
+  $('best-note').textContent=closed.length?'最高单笔 '+signed(sorted[0])+'，最低 '+signed(sorted.at(-1))+'。去掉最高一笔后均值 '+signed(mean(sorted.slice(1)))+'，去掉最高三笔后 '+signed(mean(sorted.slice(3)))+'。':'暂无平仓样本。';
+  $('best').disabled=!(sorted[0]>0);
+  const days=new Map();
+  for(const r of closed)days.set(r.signal,(days.get(r.signal)||0)+1);
+  const [date,n]=[...days].sort((a,b)=>b[1]-a[1])[0]||[];
+  const rest=closed.filter(r=>r.signal!==date);
+  $('example-note').textContent=closed.length?'最集中的金叉日是 '+date+'，共 '+n+' 笔，占 '+pct(n/closed.length)+'。去掉这一天的全部交易后均值为 '+signed(mean(rest.map(r=>r.result)))+'。':'暂无平仓样本。';
+  $('example').disabled=!date;
+  $('example').onclick=()=>showSubset('closed','date',date.slice(0,7));
+}
+function showSubset(state,sort,month=''){
+  $('query').value='';
+  $('state').value=state;
+  $('sort').value=sort;
+  $('month').value=month;
   filter();
+  $('samples').scrollIntoView();
 }
 function setVersion(next) {
-  version = next;
-  study = archive.versions[version];
-  pressed('version', version);
-  const revised = version === 'revised';
-  $('condition').textContent = revised
-    ? '收盘价 > MA5 > MA14 > MA60 > MA120 > MA250 > MA550'
-    : 'MA120 > MA250 > MA550';
-  $('condition-note').textContent = '前一日 MA14 ≤ MA60，金叉日 MA14 > MA60。' +
-    (revised ? '修正版共 4,174 个信号。' : '原版共 11,688 个信号。');
-  $('entry-rule').textContent = revised
-    ? '还需 MA60 > MA120 > MA250 > MA550，MA5 同时高于 MA14 和 MA60，收盘价高于 MA5。'
-    : '同时要求 MA120 > MA250 > MA550。';
-  $('early-note').textContent = revised
-    ? '已平仓的 4,133 笔交易中，983 笔买入当天收盘就低于 MA5，占 23.78%，平均亏损 2.84%。原版当天跌破的比例为 38.39%。'
-    : '原版有 38.39% 的已平仓交易在买入当天收盘跌破 MA5，这组平均亏损 1.90%。';
-  $('best-note').textContent = revised
-    ? 'MA14 离场的单笔平均净收益为 +0.90%，中位数为 −2.25%。去掉盈利最高的 10 笔后均值为 +0.46%，单独剔除 2026 年 4 月发出的信号后为 −0.29%。'
-    : '原版 MA14 离场的单笔平均净收益为 +0.17%。剔除盈利最高的 10 笔后为 −0.01%，单独剔除 2026 年 4 月发出的信号后为 −0.44%。';
-  $('example-note').textContent = revised
-    ? '若再要求 MA60 高于 10 个交易日前，MA14 离场胜率从 31.69% 升至 32.59%，单笔平均净收益为 +1.27%。前一年为 −0.67%，后一年为 +2.81%，收益集中在后一年。'
-    : '要求 MA60 高于 10 个交易日前，再要求收盘距 MA60 不超过 3%，配合 MA5 离场，胜率升至 35.71%。后一年单笔平均净收益为 −0.01%。';
+  version=next;
+  study=archive.versions[version];
+  pressed('version',version);
+  const [name,title,condition]=strategies[version];
+  $('condition').textContent=title+' · '+condition;
+  $('condition-note').textContent='前一日 MA14 ≤ MA60，金叉日 MA14 > MA60。'+name+' 五年共 '+count(study.signals)+' 个信号。'+
+    (version==='momentum'?'剔除金叉日 ST 和北交所。事后探索，尚待独立验证。':'');
+  $('entry-rule').textContent='同时满足 '+condition+'。';
   $('rule').replaceChildren(...study.rules.map((name,i) =>
     new Option((i >= study.firstRound ? '探索 · ' : '') + name, i)));
   render();
@@ -468,10 +548,8 @@ async function init() {
   observer.observe($('months'));
   observer.observe($('hist'));
   monthsChart.on('click', event => {
-    clearSearch();
-    $('month').value = event.name;
-    filter();
-    $('samples').scrollIntoView();
+    if(event.value==null)return;
+    showSubset('closed','date',event.name);
   });
   for (const btn of $('exit').children) btn.onclick = () => { exit = Number(btn.dataset.period); render(); };
   for (const btn of $('version').children) btn.onclick = () => setVersion(btn.dataset.version);
@@ -479,14 +557,11 @@ async function init() {
   for (const id of ['sort','month','state']) $(id).onchange = filter;
   $('query').oninput = filter;
   $('clear').onclick = clearSearch;
-  $('reset').onclick = () => preset(5,0,'all','date');
-  $('example').onclick = () => {
-    const revised = version === 'revised';
-    preset(revised ? 14 : 5, study.keys.indexOf(revised ? 'rising60' : 'slope_near'), 'all', 'date');
-    $('overview').scrollIntoView();
+  $('reset').onclick=()=>{
+    $('cost').value='net';$('period').value='all';exit=14;expanded=false;setVersion('momentum');
   };
-  $('best').onclick = () => { preset(14,0,'gain','desc'); $('samples').scrollIntoView(); };
-  $('early').onclick = () => { preset(5,0,'early','date'); $('samples').scrollIntoView(); };
+  $('best').onclick=()=>showSubset('gain','desc');
+  $('early').onclick=()=>showSubset('early','date');
   $('expand').onclick = () => { expanded = !expanded; renderComparison(); };
   $('prev').onclick = () => { page--; renderPage(); $('samples').scrollIntoView(); };
   $('next').onclick = () => { page++; renderPage(); $('samples').scrollIntoView(); };
@@ -496,7 +571,10 @@ async function init() {
   for (const btn of $('view').children) btn.onclick = () => { reveal = btn.dataset.view === 'all'; openTrade(currentIndex); };
   $('prior').onclick = () => openTrade(currentIndex-1);
   $('later').onclick = () => openTrade(currentIndex+1);
-  setVersion('revised');
+  const opts=new URLSearchParams(location.search);
+  if(opts.get('exit')==='5')exit=5;
+  if(Object.hasOwn(periods,opts.get('period')))$('period').value=opts.get('period');
+  setVersion(({1:'mask',2:'revised',3:'momentum'})[Number(opts.get('strategy'))]||'momentum');
   $('loading').hidden = true;
 }
 init().catch(error => {

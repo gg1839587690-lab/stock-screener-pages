@@ -2,12 +2,13 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
+  <link rel="icon" href="data:,">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MA14 上穿 MA60 · 金叉回测 | 均线研究室</title>
-  <link rel="stylesheet" href="study.css?v=2">
+  <link rel="stylesheet" href="study.css?v=5">
   <script defer src="../vendor/echarts.min.js"></script>
-  <script defer src="samples.js?v=2"></script>
-  <script defer src="study.js?v=2"></script>
+  <script defer src="samples.js?v=5"></script>
+  <script defer src="study.js?v=5"></script>
 </head>
 <body>
   <header><nav>
@@ -17,33 +18,40 @@
   </nav></header>
   <main id="overview">
     <div class="heading row">
-      <div><p class="eyebrow">固定历史研究　/　沪深北 A 股　/　2024.12.17 — 2026.12.16　/　485 个交易日</p>
+      <div><p class="eyebrow">固定历史研究　/　沪深北 A 股　/　2021.12.17 — 2026.12.16　/　1,211 个交易日</p>
         <h1>14 日线上穿 60 日线</h1>
         <p>金叉日收盘确认，次日开盘买入。比较两种离场方式。<a href="../shapes/index.html">查看每日更新的 14608 选股与回测 ↗</a></p>
       </div>
       <div class="switch" id="exit" role="group" aria-label="收盘跌破哪条均线后卖出">
-        <button data-period="5" aria-pressed="true">跌破 MA5 离场</button><button data-period="14" aria-pressed="false">跌破 MA14 离场</button>
+        <button data-period="5" aria-pressed="false">跌破 MA5 离场</button><button data-period="14" aria-pressed="true">跌破 MA14 离场</button>
       </div>
     </div>
-    <div id="loading" role="status">正在读取两年样本…</div>
+    <div id="loading" role="status">正在读取五年样本…</div>
     <div id="report" hidden>
       <section class="panel overview">
         <div class="version-bar">
           <div class="switch" id="version" role="group" aria-label="入场规则">
-            <button data-version="revised" aria-pressed="true">修正版</button>
-            <button data-version="mask" aria-pressed="false">原版对照</button>
+            <button data-version="mask" aria-pressed="false">策略1</button>
+            <button data-version="revised" aria-pressed="false">策略2</button>
+            <button data-version="momentum" aria-pressed="true">策略3</button>
           </div>
           <div><strong id="condition"></strong><p id="condition-note"></p></div>
         </div>
         <div class="filters">
           <label>选股条件<select id="rule"></select></label>
-          <label>样本区间<select id="period"><option value="all">完整两年</option><option value="train">前一年 · 选择条件</option><option value="test">后一年 · 检验条件</option><option value="recent">最近半年</option></select></label>
+          <label>样本区间<select id="period">
+            <option value="all">完整五年</option><option value="test">最近两年</option>
+            <option value="train">较早三年</option><option value="first">近两年 · 前一年</option>
+            <option value="last">最近一年</option><option value="recent">最近半年</option>
+          </select></label>
           <label>交易成本<select id="cost"><option value="net">含费用及滑点</option><option value="gross">不计费用及滑点</option></select></label>
           <button class="link" id="reset">重置筛选</button>
         </div>
+        <div id="time-note"></div>
         <div id="metrics" class="metrics" aria-live="polite"></div>
         <div class="graphs">
-          <div><h2>每月单笔平均收益</h2><p id="month-note">按金叉日期分组，点击柱形查看该月样本</p>
+          <div><h2>每月单笔平均收益</h2><p id="month-note"></p>
+            <div id="month-counts"></div>
             <div id="months" class="chart" role="img" aria-label="按金叉月份分组的单笔平均收益柱形图"></div>
           </div>
           <div class="distribution"><h2>每笔赚多少，亏多少</h2><p>仅统计已平仓交易，红色为盈利，绿色为亏损</p>
@@ -52,32 +60,52 @@
         </div>
         <div id="summary"></div>
       </section>
+      <section id="cross-check">
+        <div class="section-title"><h2>同一段行情，三套策略表现如何？</h2><p id="bench-note"></p></div>
+        <div class="panel">
+          <div class="scroll"><table><thead><tr><th>策略 · 点击切换</th><th>平仓</th><th>胜率</th><th>单笔均值</th><th>中位数</th><th>剔除最高三笔</th><th>盈利月 / 有交易月</th></tr></thead><tbody id="bench"></tbody></table></div>
+        </div>
+      </section>
+      <section id="research">
+        <div class="section-title"><h2>策略3 能否达到单笔净收益 4%？</h2><p id="research-note"></p></div>
+        <div class="panel">
+          <div class="research-head"><b>逐步收紧选股条件</b><span>事后探索</span></div>
+          <p class="research-copy">各组均以策略2为起点，剔除金叉日已标记 ST、*ST 及北交所股票，要求上证指数高于 MA60、RS20 ≥ 80，MA40 相对 MA60 的偏离在 −4% 至 +1% 之间。下表依次调整市场广度、量比和 CMF10。</p>
+          <div class="scroll"><table><thead><tr><th>筛选步骤</th><th>较早三年 · 均值 / 笔数</th><th>最近两年 · 均值 / 笔数</th><th>完整五年 · 均值 / 笔数</th></tr></thead><tbody id="stages"></tbody></table></div>
+          <div id="validation"></div>
+          <details class="factor-guide"><summary>查看因子定义与检验局限</summary>
+            <p>市场广度为当日有至少 550 根有效日线的股票中，近 20 根收盘涨幅为正的占比。RS20 是该股票 20 日涨幅在同一股票池中的百分位。MA40 偏离 = MA40 ÷ MA60 − 1。量比为金叉日成交量除以前 5 日均量，含边界。</p>
+            <p>CMF10 将每日收盘在高低区间的位置换算到 −1 至 1，一字线按 0 处理，再对最近 10 日按成交量加权。≥ 0.15 表示近期成交量更多集中在收盘靠近高位的日子。它无法证明机构买入。ATR14% 为近 14 日真实波幅的算术平均值除以收盘价。</p>
+            <p>首轮先在较早三年比较强弱、量价、回撤、波动等多组条件。首轮候选的后两年表现不佳，随后参考两段数据收紧广度和量比、加入 CMF10。表中列出主要步骤。多次比较会放大偶然性，最终条件没有独立样本外验证。金叉日指标沿用 14608 的计算口径，未使用模板相似度、未来十日最高价或买入后的走势选股。</p>
+          </details>
+        </div>
+      </section>
       <section id="method">
         <div class="section-title"><h2>从金叉到卖出，怎样计算一笔交易</h2><p>适用于两种离场方式</p></div>
         <div class="panel method">
           <div class="steps">
             <article><h3>收盘确认金叉</h3><p>前一天 MA14 ≤ MA60，当天 MA14 &gt; MA60。<span id="entry-rule"></span>均线取截至当天的前复权收盘价算术平均值。</p></article>
-            <article><h3>下个交易日开盘买入</h3><p>次日无有效行情或开盘即涨停则跳过。每个版本和附加条件分别模拟持仓，同一只股票持仓期间忽略新信号。</p></article>
+            <article><h3>下个交易日开盘买入</h3><p>次日无有效行情或开盘即涨停则跳过。每套策略和附加条件分别模拟持仓，同一只股票持仓期间忽略新信号。</p></article>
             <article><h3>收盘跌破，次日开盘卖出</h3><p>从买入当日收盘开始检查，首次收盘低于所选均线即触发卖出。盘中下探又收回则继续持有。停牌或开盘跌停时顺延。</p></article>
           </div>
           <details><summary>样本从哪里来？哪些交易计入胜率？</summary>
-            <p>采用 2026 年 12 月 16 日系统中的 5,581 只沪深北 A 股。新浪财经日线及前复权因子，每只最多取 1,150 根日线。295 只全程不足 550 根，5,286 只具备计算条件，其中 4,750 只在区间起点就已有足够历史。其余从凑够 550 根起参与。6 只符合历史长度要求的股票末日行情较早，使用已有日线。</p>
-            <p>原版产生 11,688 个金叉。修正版有 4,174 个信号，涉及 2,683 只股票。其中 27 个次日开盘涨停，1 个次日缺行情，1 个截至期末尚待买入。其余信号按各自的持仓情况去重。期末持仓列在样本中，胜率仅计已平仓交易。</p>
+            <p>使用 2026 年 12 月 16 日股票池的 5,581 只沪深北 A 股。根据新浪财经日线和前复权因子，5,286 只有至少 550 根有效日线，其中 3,482 只在五年区间起点已有足够历史。只从满足历史长度的当天开始筛选。6 只股票末日行情较早，使用已有日线。</p>
+            <p>五年内策略1共 19,021 个信号，策略2共 6,048 个，策略3共 36 个。跳过次日缺行情、开盘涨停、期末待买及持仓重叠的信号。期末持仓和未买入记录可以在下面检索，收益统计只计已平仓交易。策略1和策略2保留原股票池，策略3按金叉日历史 ST 标记过滤，显示的期末简称可能已变化。</p>
             <p>胜率 = 净收益大于零的平仓笔数 ÷ 全部平仓笔数。买入成本按成交额的 0.081%，卖出按 0.131%，含双边各 0.03% 佣金、0.001% 过户费、0.05% 滑点和卖出 0.05% 印花税。未设最低佣金。单笔净收益 = 卖价 × 0.99869 ÷（买价 × 1.00081）− 1。每笔等权，未模拟资金上限或同时持股数量。</p>
             <p>历史股票池按期末名单构建，已退市股票可能遗漏，存在幸存者偏差。涨跌停按主板 10%、创业板和科创板 20%、北交所 30% 估算，未逐日还原 ST 和特殊交易限制。日线无法确认实际排队成交。股票名称取自期末，行情和均线按前复权口径展示。</p>
           </details>
-          <details><summary>为什么要分前后两年？</summary>
-            <p>前一年只用截至 2025 年 12 月 16 日已卖出的交易。首轮保留交易数至少为本版基础条件 15%、平均收益不下降且胜率提高的条件，取胜率最高者。后一年用 2025 年 12 月 17 日起新出现并已平仓的信号检验。跨界持仓仅计入完整两年，所以两段笔数相加可能小于总数。最近半年从 2026 年 6 月 17 日起算。</p>
-            <p>修正版在前一年选出的两项条件，后一年胜率都低于各自的基础条件。MA5 离场加“收盘高于 MA5 不超过 3%”后，胜率由 34.67% 降至 32.54%。MA14 离场加“成交量不超过前 5 日均量的八成”后，胜率由 34.47% 降至 29.55%。本次修订已参考过同一段行情，分期结果仍需用未来数据检验。</p>
+          <details><summary>为什么五年图上有 61 个自然月？</summary>
+            <p>研究区间从 2021 年 12 月 17 日到 2026 年 12 月 16 日，首尾月份都只覆盖一部分。按金叉日分组，柱形为该月发出信号且已平仓交易的算术平均收益。空白月份没有可统计的平仓样本。月均值不能当作账户月收益率。</p>
+            <p>较早三年只用截至 2024 年 12 月 16 日已卖出的交易，最近两年从 2024 年 12 月 17 日出现的金叉开始。跨分界日的持仓计入完整五年，所以两段笔数之和可能少于总数。策略3样本集中在少数交易日，同日多只股票的收益可能高度相关。</p>
           </details>
         </div>
       </section>
       <section id="compare">
-        <div class="section-title"><h2>哪些条件值得继续观察？</h2><p>以下解读使用所选版本的两年含费结果，表格随上方设置变化。</p></div>
+        <div class="section-title"><h2>哪些条件值得继续观察？</h2><p>以下统计按当前策略、区间、交易成本和离场规则计算。每行单独套用一个附加条件。</p></div>
         <div class="findings">
-          <article><h3>买入当天就跌破 MA5</h3><p id="early-note"></p><button class="link" id="early">查看买入当天就跌破的样本 →</button></article>
-          <article><h3>14 日线更依赖大波段</h3><p id="best-note"></p><button class="link" id="best">复盘收益最高的交易 →</button></article>
-          <article><h3>观察 60 日线的方向</h3><p id="example-note"></p><button class="link" id="example">试用这个条件 →</button></article>
+          <article><h3>买入日就触发离场</h3><p id="early-note"></p><button class="link" id="early">查看买入当天就跌破的样本 →</button></article>
+          <article><h3>收益有多依赖大赚的几笔？</h3><p id="best-note"></p><button class="link" id="best">复盘收益最高的交易 →</button></article>
+          <article><h3>信号是否过于集中？</h3><p id="example-note"></p><button class="link" id="example">查看最集中的月份 →</button></article>
         </div>
         <div class="panel"><div class="row table-title"><div><h3>附加条件对比</h3><p id="compare-note"></p></div><button class="outline" id="expand">展开全部条件</button></div>
           <div class="scroll"><table><thead><tr><th>选择条件查看样本</th><th>平仓笔数</th><th>胜率</th><th>平均收益</th><th>中位收益</th><th>平均持有</th></tr></thead><tbody id="compare-body"></tbody></table></div>
@@ -89,7 +117,7 @@
           <div class="filters samples">
             <input type="search" id="query" placeholder="搜索代码或名称" aria-label="搜索股票">
             <select id="month" aria-label="金叉月份"></select>
-            <select id="state" aria-label="交易状态"><option value="all">全部交易</option><option value="gain">盈利</option><option value="loss">亏损</option><option value="early">买入当天跌破</option><option value="open">期末持仓</option><option value="skip">未买入的信号</option></select>
+            <select id="state" aria-label="交易状态"><option value="all">全部记录</option><option value="traded">全部交易</option><option value="closed">已平仓</option><option value="gain">盈利</option><option value="loss">亏损</option><option value="early">买入当天跌破</option><option value="open">期末持仓</option><option value="skip">未买入的信号</option></select>
             <select id="sort" aria-label="交易排序"><option value="date">最近金叉优先</option><option value="desc">收益从高到低</option><option value="asc">收益从低到高</option><option value="days">持有时间最长</option></select>
             <button class="link" id="clear">清除检索</button>
           </div>
