@@ -10,11 +10,32 @@ nav div { gap:24px }
 #gates button { padding:7px 14px; white-space:nowrap }
 #gates button[aria-pressed=false]:hover { color:var(--teal); background:#f1f7f5 }
 #reset { justify-self:end; min-height:34px }
-.combos { grid-column:2/-1; display:flex; align-items:center; flex-wrap:wrap; gap:10px 18px }
+.combos { grid-column:2/-1; display:flex; align-items:center; flex-wrap:wrap; gap:10px 8px; min-width:0 }
 #presets { display:flex; gap:8px }
 #presets button { white-space:nowrap; font-size:13px; font-weight:600; border:1px solid #c6d9d4; color:#395d58; background:white; border-radius:7px; padding:6px 15px }
 #presets button:hover,#presets button[aria-pressed=true] { background:#e1f3ec; color:#006457; border-color:#419887 }
-#combination { flex:1 1 300px; line-height:1.7; color:#486663 }
+#combination { flex:1 1 280px; line-height:1.7; color:#486663; margin-left:8px; overflow-wrap:anywhere }
+#saved-combos { display:flex; flex-wrap:wrap; gap:8px; max-width:100% }
+#saved-combos:empty,#combo-status:empty,#combo-error:empty,#combo-dialog [hidden] { display:none }
+#saved-combos span { display:flex; border:1px solid #c6d9d4; border-radius:7px; background:white; color:#395d58; max-width:100%; overflow:hidden }
+#saved-combos span:has([aria-pressed=true]) { color:white; background:var(--teal); border-color:var(--teal) }
+#saved-combos button { padding:6px 11px; font-weight:600; font-size:13px }
+#saved-combos button:first-child { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:19em }
+#saved-combos button:last-child { border-left:1px solid #a0c8bf80; padding:0 9px; font-size:17px }
+#saved-combos button:hover { background:#77c5b333 }
+#save-combo { border:1px dashed #74a99e; color:var(--teal); background:white; border-radius:7px; padding:6px 13px; font-size:13px; font-weight:600; white-space:nowrap }
+#save-combo:hover { background:#e4f4ee; border-color:var(--teal) }
+#combo-dialog { width:min(432px,92vw); padding:22px }
+#combo-form { display:grid; gap:12px; grid-template-columns:minmax(0,1fr) }
+#combo-form label { color:var(--ink); font-weight:600 }
+#combo-name { font-size:16px; padding:9px 12px; margin-top:-6px; width:100% }
+#combo-name:focus { outline:2px solid #87baae; outline-offset:1px }
+#combo-preview { padding:12px; background:#eef7f4; color:#235950; border-radius:8px; overflow-wrap:anywhere }
+#replace-combo { width:16px; height:16px; accent-color:var(--teal); margin:0 }
+.combo-actions { display:flex; align-items:center; gap:10px; margin-top:6px }
+#delete-combo,#combo-error,#combo-status { font-size:13px; color:#a63c30 }
+#cancel-combo { margin-left:auto }
+#confirm-combo { border-radius:7px; background:var(--teal); color:white; font-weight:600; padding:8px 20px }
 .controls { padding:18px 26px }
 .controls .row { justify-content:start; gap:24px }
 .year-choice { display:flex; gap:10px; align-items:center; font-size:13px; color:var(--muted) }
@@ -94,7 +115,8 @@ td em { font-style:normal; background:var(--pale); color:var(--teal); border-rad
   #preset-label { margin-top:6px }
   #presets { width:100%; gap:6px }
   #presets button { flex:auto; padding:7px 4px }
-  #combination { font-size:12px }
+  #combination { font-size:12px; margin:0 }
+  #combo-dialog { padding:17px }
 }
 @media(max-width:760px) {
   .watch-header { width:100%; justify-items:center }

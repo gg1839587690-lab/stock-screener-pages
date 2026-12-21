@@ -45,24 +45,152 @@ function inUniverse(r){
   if(/^30[012]/.test(code))return $('gem').checked;
   return true;
 }
+const fieldParam=([key,,max])=>(max?'max_':'min_')+key;
+function filterOptions(){
+  const options=new URLSearchParams();
+  for(const key of ['star','gem'])if(!$(key).checked)options.set(key,'0');
+  const combo=activeCombo();
+  options.set('preset',combo||currentGate()[2]);
+  if(!combo&&selected.size)options.set('factors',Object.keys(factors).filter(key=>selected.has(key)).join(','));
+  fields.forEach((field,i)=>{
+    if(Number.isFinite(input(i).valueAsNumber))options.set(fieldParam(field),input(i).value);
+  });
+  return options;
+}
+function restoreFilters(options){
+  for(const key of ['star','gem'])$(key).checked=options.get(key)!=='0';
+  const preset=options.get('preset');
+  level=combos.get(preset)??gates.find(([, ,key])=>key===preset)?.[0]??80;
+  selected=new Set(combos.has(preset)?strength:(options.get('factors')||'').split(',').filter(k=>Object.hasOwn(factors,k)));
+  fields.forEach((field,i)=>{
+    const value=options.get(fieldParam(field));
+    input(i).value=value&&Number.isFinite(Number(value))?value:'';
+  });
+  $('custom').open=fields.some((_,i)=>input(i).value!=='');
+}
 function saveOptions(){
   if(location.protocol==='file:')return;
   const url=new URL(location.href);
   url.searchParams.set('years',years);
-  for(const key of ['star','gem']){
-    if($(key).checked)url.searchParams.delete(key);
-    else url.searchParams.set(key,'0');
-  }
-  const combo=activeCombo();
-  url.searchParams.set('preset',combo||currentGate()[2]);
-  if(!combo&&selected.size)url.searchParams.set('factors',[...selected].join(','));
-  else url.searchParams.delete('factors');
-  fields.forEach(([key,,max],i)=>{
-    const param=(max?'max_':'min_')+key;
-    if(Number.isFinite(input(i).valueAsNumber))url.searchParams.set(param,input(i).value);
-    else url.searchParams.delete(param);
-  });
+  for(const key of ['star','gem','factors',...fields.map(fieldParam)])url.searchParams.delete(key);
+  for(const [key,value] of filterOptions())url.searchParams.set(key,value);
   history.replaceState(null,'',url);
+}
+
+// Store only screening inputs, never prices, backtest results or the viewing period.
+const comboStorageKey='stock-screener.14608.combos.v1';
+let savedCombos=[],editingCombo=null,preferredCombo='';
+function readCombos(){
+  const rows=JSON.parse(localStorage.getItem(comboStorageKey)??'[]');
+  if(!Array.isArray(rows)||!rows.every(r=>typeof r?.name==='string'&&typeof r.params==='string'&&typeof r.summary==='string'))
+    throw new Error('搭配记录格式错误');
+  return rows;
+}
+function markSavedCombo(){
+  const params=filterOptions().toString();
+  const matches=savedCombos.filter(row=>row.params===params);
+  const active=matches.find(row=>row.name===preferredCombo)||matches[0];
+  for(const b of $('saved-combos').querySelectorAll('[data-saved]'))
+    b.setAttribute('aria-pressed',String(b.dataset.saved===active?.name));
+}
+function renderSavedCombos(){
+  const group=$('saved-combos');
+  group.replaceChildren();
+  for(const row of savedCombos){
+    const pair=document.createElement('span'),use=document.createElement('button'),edit=document.createElement('button');
+    use.textContent=row.name;
+    use.dataset.saved=row.name;
+    use.title=row.name+' · '+row.summary;
+    use.onclick=()=>{
+      preferredCombo=row.name;
+      restoreFilters(new URLSearchParams(row.params));
+      applyFilters();
+    };
+    edit.textContent='⋯';
+    edit.title='编辑或删除搭配';
+    edit.setAttribute('aria-label','编辑搭配 '+row.name);
+    edit.setAttribute('aria-haspopup','dialog');
+    edit.onclick=()=>openCombo(row);
+    pair.append(use,edit);
+    group.append(pair);
+  }
+  markSavedCombo();
+}
+function loadCombos(){
+  try{
+    savedCombos=readCombos();
+    renderSavedCombos();
+    $('combo-status').textContent='';
+  }catch{
+    $('combo-status').textContent='无法读取本地搭配，请检查浏览器的网站存储设置。';
+  }
+}
+function currentSummary(){
+  return boardLabel()+' · '+$('combination').textContent;
+}
+function openCombo(row=null){
+  editingCombo=row;
+  $('combo-title').textContent=row?'编辑搭配':'保存自定义搭配';
+  $('combo-name').value=row?.name||'';
+  $('combo-preview').textContent=row?.summary||currentSummary();
+  $('replace-combo').checked=false;
+  $('replace-label').hidden=!row||row.params===filterOptions().toString();
+  $('delete-combo').hidden=!row;
+  $('combo-error').textContent='';
+  $('combo-dialog').showModal();
+  $('combo-name').select();
+}
+function commitCombo(remove=false){
+  const name=$('combo-name').value.trim();
+  const error=$('combo-error');
+  if(!remove&&!name){
+    error.textContent='请输入搭配名称。';
+    $('combo-name').focus();
+    return;
+  }
+  try{
+    const rows=readCombos();
+    const index=editingCombo?rows.findIndex(r=>r.name===editingCombo.name):-1;
+    if(editingCombo&&(index<0||rows[index].params!==editingCombo.params)){
+      error.textContent='这组搭配已在其他标签页更改，请取消后重新打开。';
+      return;
+    }
+    if(remove){
+      if(!window.confirm('确定删除搭配“'+editingCombo.name+'”吗？'))return;
+      rows.splice(index,1);
+    }else{
+      const reserved=[...$('presets').children].some(b=>b.textContent===name);
+      if(reserved||rows.some((r,i)=>i!==index&&r.name===name)){
+        error.textContent='名称已使用，请换一个名称。';
+        $('combo-name').select();
+        return;
+      }
+      const next=editingCombo&&!$('replace-combo').checked?{...editingCombo,name}:
+        {name,params:filterOptions().toString(),summary:currentSummary()};
+      if(index<0)rows.push(next);
+      else rows[index]=next;
+    }
+    localStorage.setItem(comboStorageKey,JSON.stringify(rows));
+    savedCombos=rows;
+  }catch{
+    error.textContent='保存失败，请检查浏览器是否允许此网站存储数据。';
+    return;
+  }
+  preferredCombo=remove?'':name;
+  $('combo-dialog').close();
+  renderSavedCombos();
+  $('combo-status').textContent='';
+}
+function initCombos(){
+  loadCombos();
+  $('save-combo').onclick=()=>openCombo();
+  $('cancel-combo').onclick=()=>$('combo-dialog').close();
+  $('delete-combo').onclick=()=>commitCombo(true);
+  $('combo-form').onsubmit=e=>{e.preventDefault();commitCombo();};
+  $('replace-combo').onchange=e=>{
+    $('combo-preview').textContent=e.target.checked?currentSummary():editingCombo.summary;
+  };
+  window.addEventListener('storage',e=>{if(e.key===comboStorageKey||e.key===null)loadCombos();});
 }
 const pageSize=12;
 const input = i => $('f'+i);
@@ -184,12 +312,13 @@ function activate(keys,score=level) {
   applyFilters();
 }
 function update() {
-  const keys=[...selected];
+  const keys=Object.keys(factors).filter(key=>selected.has(key));
   const more=fields.map(([key,,max],i)=>[key,max,input(i).valueAsNumber]).filter(a=>Number.isFinite(a[2]));
   const extra=r=>pass(r,keys)&&more.every(([key,max,val])=>max?r[key]<=val:r[key]>=val);
   buttons('gates','level',level);
   const combo=activeCombo();
   buttons('presets','preset',combo||(same([])?'none':''));
+  markSavedCombo();
   const description=level>0?'严格结构 · 相似度 ≥ '+level+' 分':currentGate()[1];
   const terms=keys.map(k=>factors[k][0]);
   fields.forEach(([,label],i)=>{
@@ -482,10 +611,7 @@ async function init(){
   if(!Array.isArray(window.shapeSTDays))throw new Error('ST 历史记录未加载');
   riskDays=new Set(window.shapeSTDays);
   const options=new URLSearchParams(location.search);
-  for(const key of ['star','gem']){
-    $(key).checked=options.get(key)!=='0';
-    $(key).onchange=()=>{update();saveOptions();};
-  }
+  for(const key of ['star','gem'])$(key).onchange=applyFilters;
   rebuildHistory();
   buildPeriods();
   $('years').onclick=e=>{if(e.target.dataset.years)chooseYears(Number(e.target.dataset.years));};
@@ -540,16 +666,8 @@ async function init(){
   };
   window.addEventListener('resize',()=>{if($('detail').open){quotes?.resize();paths?.resize();}});
   $('loading').hidden=true;$('report').hidden=false;
-  const preset=options.get('preset');
-  level=combos.get(preset)??gates.find(([, ,key])=>key===preset)?.[0]??80;
-  selected=new Set(combos.has(preset)?strength:(options.get('factors')||'').split(',').filter(k=>Object.hasOwn(factors,k)));
-  fields.forEach(([key,,max],i)=>{
-    const value=options.get((max?'max_':'min_')+key);
-    if(value&&Number.isFinite(Number(value))){
-      input(i).value=value;
-      $('custom').open=true;
-    }
-  });
+  restoreFilters(options);
+  initCombos();
   update();
   const requested=options.get('years');
   if(['2','5'].includes(requested))await chooseYears(Number(requested));
