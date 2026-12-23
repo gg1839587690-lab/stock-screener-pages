@@ -354,7 +354,8 @@ function renderReviewStocks() {
 
 const priceColumns = [
   ['股票 / 代码'], ['连续入选与起止日期', 'streak_days'], ['首次入选收盘价'], ['本次入选收盘价'],
-  ['当前价（更新日）'], ['首次至今涨幅', 'since_start_pct'], ['本次至今涨幅', 'since_selection_pct'], ['操作']
+  ['当前价（更新日）'], ['首次至今涨幅', 'since_start_pct'], ['本次至今涨幅', 'since_selection_pct'],
+  ['最大涨幅', 'max_gain_pct'], ['最大跌幅', 'max_loss_pct'], ['操作']
 ];
 const closeFormat = new Intl.NumberFormat('zh-CN', {minimumFractionDigits: 2, maximumFractionDigits: 4});
 
@@ -391,6 +392,32 @@ function changeCell(value, label) {
   return td;
 }
 
+function extremeCell(row, key, label) {
+  const value = row[key + '_pct'];
+  const date = row[key + '_date'];
+  const day = row[key + '_day'];
+  const td = changeCell(value, label);
+  td.classList.add('extreme-cell');
+  const missing = row.range_missing_days;
+  let note;
+  if (date && day) {
+    note = `第${day}天 · ${date.slice(5)}`;
+    td.title = `${date}，本轮首次入选后的第 ${day} 个交易日，首次达到该${label}`;
+  } else if (value === 0) {
+    note = key === 'max_gain' ? '未上涨' : '未下跌';
+    td.title = '已观察日内' + (key === 'max_gain' ? '最高价未超过' : '最低价未跌破') + '首次入选收盘价';
+  } else {
+    note = row.current_date && row.current_date === row.streak_start_date ? '待次日' : '缺行情';
+    td.title = note === '待次日' ? '首次入选后尚无新的收盘行情' : '缺少同一前复权口径的入选收盘价或区间高低价';
+  }
+  if (missing) {
+    td.title += `。区间缺 ${missing} 个交易日行情，仅统计有行情的交易日`;
+    if (value != null) note += ' *';
+  }
+  td.append(element('small', note));
+  return td;
+}
+
 function appendPriceCells(tr, row) {
   const last = closeCell(row.current_close, '当前价', row.current_date || '暂无行情');
   last.classList.add('latest-close');
@@ -403,7 +430,8 @@ function appendPriceCells(tr, row) {
   tr.append(streakColumn(row),
     closeCell(row.streak_start_close, '首次入选收盘价', firstNote),
     closeCell(row.selection_close, '本次入选收盘价', row.selection_snapshot ? '入选快照' : ''),
-    last, changeCell(row.since_start_pct, '首次至今涨幅'), changeCell(row.since_selection_pct, '本次至今涨幅'));
+    last, changeCell(row.since_start_pct, '首次至今涨幅'), changeCell(row.since_selection_pct, '本次至今涨幅'),
+    extremeCell(row, 'max_gain', '最大涨幅'), extremeCell(row, 'max_loss', '最大跌幅'));
 }
 
 function resultHeading(label, key) {
@@ -412,14 +440,19 @@ function resultHeading(label, key) {
   if (!key) return th;
   const direction = priceSort?.key === key ? priceSort.direction : 0;
   th.setAttribute('aria-sort', direction === -1 ? 'descending' : direction ? 'ascending' : 'none');
-  const button = element('button', label, 'price-sort');
+  const button = element('button', null, 'price-sort');
+  button.append(element('span', label, 'sort-label'));
+  button.setAttribute('aria-label', label);
+  button.dataset.short = {streak_days: '连续', since_start_pct: '首次至今', since_selection_pct: '本次至今'}[key] || label;
   button.dataset.sort = key;
-  button.title = direction === -1 ? '从低到高' : direction ? '恢复默认顺序' : '从高到低';
-  const arrow = element('span', direction === -1 ? '↓' : direction ? '↑' : '↕');
+  const firstDirection = key === 'max_loss_pct' ? 1 : -1;
+  const nextDirection = !direction ? firstDirection : direction === firstDirection ? -firstDirection : 0;
+  button.title = nextDirection === 1 ? '从低到高' : nextDirection ? '从高到低' : '恢复默认顺序';
+  const arrow = element('span', direction === -1 ? '↓' : direction ? '↑' : '↕', 'sort-arrow');
   arrow.setAttribute('aria-hidden', 'true');
   button.append(arrow);
   button.onclick = () => {
-    priceSort = direction === 1 ? null : {key, direction: direction === -1 ? 1 : -1};
+    priceSort = nextDirection ? {key, direction: nextDirection} : null;
     page = 1;
     renderTable();
     $('results-table').parentElement.scrollTop = 0;
@@ -433,7 +466,8 @@ function renderTable() {
   const prices = resultView === 'prices';
   $('results-table').classList.toggle('price-table', prices);
   $('result-hint').textContent = prices
-    ? '首次指本轮首日，本次指所选日期。涨幅按最新前复权收盘价计算。点击整行查看 K 线和分时。'
+    ? '最大涨跌幅以本轮首次入选收盘价为基准，取此后盘中高低价。下一交易日为第 1 天，同值取最早一天。'
+      + (current?.results.some(row => row.range_missing_days) ? ' * 区间行情不全。' : '')
     : '点击整行查看 K 线和分时，支持 Enter 键选择。';
   const text = $('search').value.trim().toLowerCase();
   const rows = (current?.results || []).filter(row =>
