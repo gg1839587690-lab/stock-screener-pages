@@ -32,6 +32,8 @@ let strategyRuns = [];
 let chartMode = 'snapshot';
 let calendarMonth = '';
 let reviewFilter = 'all';
+let resultView = 'prices';
+let priceSort = null;
 const number = value => value == null ? '—' : Number(value).toFixed(4);
 
 function displayedPeriods() {
@@ -350,7 +352,89 @@ function renderReviewStocks() {
   });
 }
 
+const priceColumns = [
+  ['股票 / 代码'], ['连续入选与起止日期', 'streak_days'], ['首次入选收盘价'], ['本次入选收盘价'],
+  ['当前价（更新日）'], ['首次至今涨幅', 'since_start_pct'], ['本次至今涨幅', 'since_selection_pct'], ['操作']
+];
+const closeFormat = new Intl.NumberFormat('zh-CN', {minimumFractionDigits: 2, maximumFractionDigits: 4});
+
+function streakColumn(row) {
+  const cell = element('td', null, 'selection-dates');
+  const days = row.streak_days;
+  const start = row.streak_start_date;
+  const end = row.selection_date || row.date;
+  const unbounded = !row.streak_bounded;
+  const badge = element('span', days == null ? '天数未知' : days === 1 && !unbounded ? '首日入选'
+    : `连续 ${days} 天${unbounded ? '+' : ''}`, 'streak-badge');
+  badge.classList.toggle('first-day', !(days >= 2));
+  cell.title = days == null ? '交易日历暂不可用' : unbounded
+    ? '更早的连续记录未覆盖。首次价格和涨幅从已知起点计算。'
+    : '按同一策略版本连续入选的交易日计算，中断后重新计数。';
+  const dates = start && start !== end ? `${start} 至 ${end}` : end;
+  cell.append(badge, element('small', (start && unbounded ? '已知 ' : '') + dates));
+  return cell;
+}
+
+function closeCell(price, label, note) {
+  const td = element('td', Number.isFinite(price) ? closeFormat.format(price) : '—', 'price-cell');
+  td.dataset.label = label;
+  if (note) td.append(element('small', note));
+  return td;
+}
+
+function changeCell(value, label) {
+  const amount = Number.isFinite(value) ? Number(value.toFixed(2)) : null;
+  const td = element('td', amount == null ? '—' : (amount > 0 ? '+' : '') + amount.toFixed(2) + '%',
+    'change-cell ' + (amount > 0 ? 'gain' : amount < 0 ? 'loss' : 'flat'));
+  td.dataset.label = label;
+  if (amount == null) td.title = '缺少同一前复权口径的行情，无法计算涨幅';
+  return td;
+}
+
+function appendPriceCells(tr, row) {
+  const last = closeCell(row.current_close, '当前价', row.current_date || '暂无行情');
+  last.classList.add('latest-close');
+  if (row.current_stale) {
+    last.lastChild.textContent = '截至 ' + row.current_date;
+    last.title = '该股最新交易日缺行情，按所示日期的收盘价计算涨幅';
+    last.classList.add('older-close');
+  }
+  const firstNote = [row.streak_start_date && !row.streak_bounded ? '已知起点' : '', row.start_snapshot ? '快照' : ''].filter(Boolean).join(' · ');
+  tr.append(streakColumn(row),
+    closeCell(row.streak_start_close, '首次入选收盘价', firstNote),
+    closeCell(row.selection_close, '本次入选收盘价', row.selection_snapshot ? '入选快照' : ''),
+    last, changeCell(row.since_start_pct, '首次至今涨幅'), changeCell(row.since_selection_pct, '本次至今涨幅'));
+}
+
+function resultHeading(label, key) {
+  const th = element('th', key ? null : label);
+  th.scope = 'col';
+  if (!key) return th;
+  const direction = priceSort?.key === key ? priceSort.direction : 0;
+  th.setAttribute('aria-sort', direction === -1 ? 'descending' : direction ? 'ascending' : 'none');
+  const button = element('button', label, 'price-sort');
+  button.dataset.sort = key;
+  button.title = direction === -1 ? '从低到高' : direction ? '恢复默认顺序' : '从高到低';
+  const arrow = element('span', direction === -1 ? '↓' : direction ? '↑' : '↕');
+  arrow.setAttribute('aria-hidden', 'true');
+  button.append(arrow);
+  button.onclick = () => {
+    priceSort = direction === 1 ? null : {key, direction: direction === -1 ? 1 : -1};
+    page = 1;
+    renderTable();
+    $('results-table').parentElement.scrollTop = 0;
+    $('table-head').querySelector(`[data-sort="${key}"]`).focus({preventScroll: true});
+  };
+  th.append(button);
+  return th;
+}
+
 function renderTable() {
+  const prices = resultView === 'prices';
+  $('results-table').classList.toggle('price-table', prices);
+  $('result-hint').textContent = prices
+    ? '首次指本轮首日，本次指所选日期。涨幅按最新前复权收盘价计算。点击整行查看 K 线和分时。'
+    : '点击整行查看 K 线和分时，支持 Enter 键选择。';
   const text = $('search').value.trim().toLowerCase();
   const rows = (current?.results || []).filter(row =>
     row.status === 'matched' && (!text || `${row.code} ${row.name}`.toLowerCase().includes(text))
@@ -360,10 +444,19 @@ function renderTable() {
   const pages = Math.max(1, Math.ceil(rows.length / pageSize));
   page = Math.min(page, pages);
   const header = element('tr');
-  const headings = selectedCategory === 'short-term'
-    ? ['股票 / 代码', '热门排名', '涨停 / 连板', '近5日成交量', '量能对比', '换手率', '封板情况', '观察要点', '操作']
-    : ['股票 / 代码', '连续入选与起止日期', '调整与回撤', '前复权收盘', 'MA5', 'MA14', 'MA40', '操作'];
-  headings.forEach(text => header.append(element('th', text)));
+  if (prices) {
+    if (priceSort) {
+      const {key, direction} = priceSort;
+      rows.sort((a,b) => a[key] == null || b[key] == null
+        ? Number(a[key] == null) - Number(b[key] == null) : direction * (a[key] - b[key]));
+    }
+    priceColumns.forEach(([label, key]) => header.append(resultHeading(label, key)));
+  } else {
+    const headings = selectedCategory === 'short-term'
+      ? ['股票 / 代码', '热门排名', '涨停 / 连板', '近5日成交量', '量能对比', '换手率', '封板情况', '观察要点', '操作']
+      : ['股票 / 代码', '连续入选与起止日期', '调整与回撤', '前复权收盘', 'MA5', 'MA14', 'MA40', '操作'];
+    headings.forEach(label => header.append(resultHeading(label)));
+  }
   $('table-head').replaceChildren(header);
   const body = document.createDocumentFragment();
   rows.slice((page - 1) * pageSize, page * pageSize).forEach(row => {
@@ -387,31 +480,20 @@ function renderTable() {
     });
     const nameCell = element('td', null, 'stock-name');
     nameCell.append(element('span', row.name), element('small', row.code));
-    if (selectedCategory === 'short-term') nameCell.append(element('small', row.selection_date || row.date));
+    if (!prices && selectedCategory === 'short-term') nameCell.append(element('small', row.selection_date || row.date));
     tr.append(nameCell);
-    if (selectedCategory === 'short-term') {
+    if (prices) {
+      appendPriceCells(tr, row);
+    } else if (selectedCategory === 'short-term') {
       appendShortCells(tr, row);
     } else {
-    const streakCell = element('td');
-    if (row.streak_days >= 2) {
-      const badge = element('span', `连续${row.streak_days}天${row.streak_bounded ? '' : '+'}`, 'streak-badge');
-      badge.title = row.streak_bounded ? '同一策略版本，按连续交易日入选计算' : '已保存记录内连续入选，更早的记录尚未覆盖';
-      streakCell.append(badge);
-    } else {
-      streakCell.textContent = '—';
-      streakCell.title = row.streak_days == null ? '交易日历暂不可用' : row.streak_bounded ? '本次连续入选从当日开始' : '已保存记录内仅确认当日入选';
-    }
-    streakCell.className = 'selection-dates';
-    if (row.streak_start_date) streakCell.append(element('small', `${row.streak_bounded ? '起' : '已知起'} ${row.streak_start_date}`));
-    streakCell.append(element('small', `至 ${row.selection_date || row.date}`));
-    tr.append(streakCell);
-    const adjustment = element('td', row.adjustment_start || '—', 'selection-dates');
-    if (row.adjustment_start) {
-      adjustment.append(element('small', `当前 ${drawdownText(row.current_drawdown_pct)}`));
-      adjustment.append(element('small', `最大回撤 ${Number(row.max_drawdown_pct).toFixed(2)}%`));
-    }
-    tr.append(adjustment);
-    ['close', 'ma5', 'ma14', 'ma40'].forEach(key => tr.append(element('td', number(row[key]))));
+      const adjustment = element('td', row.adjustment_start || '—', 'selection-dates');
+      if (row.adjustment_start) {
+        adjustment.append(element('small', `当前 ${drawdownText(row.current_drawdown_pct)}`));
+        adjustment.append(element('small', `最大回撤 ${Number(row.max_drawdown_pct).toFixed(2)}%`));
+      }
+      tr.append(streakColumn(row), adjustment);
+      ['close', 'ma5', 'ma14', 'ma40'].forEach(key => tr.append(element('td', number(row[key]))));
     }
     const action = element('td');
     const rules = element('button', '入选原因', 'detail-button');
@@ -1149,6 +1231,18 @@ $('latest-day').addEventListener('click', () => {
   page = 1;
   refresh();
 });
+for (const tab of $('result-views').children) {
+  tab.addEventListener('click', () => {
+    resultView = tab.dataset.resultView;
+    for (const button of $('result-views').children) {
+      button.classList.toggle('active', button === tab);
+      button.setAttribute('aria-pressed', String(button === tab));
+    }
+    page = 1;
+    renderTable();
+    $('results-table').parentElement.scrollTo(0, 0);
+  });
+}
 $('search').addEventListener('input', () => {
   page = 1;
   renderTable();

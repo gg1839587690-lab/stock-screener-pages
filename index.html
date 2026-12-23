@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>均线研究室 · A股收盘选股</title>
-  <link rel="stylesheet" href="static/style.css">
+  <link rel="stylesheet" href="static/style.css?v=selection-prices-1">
   <script src="static/vendor/echarts.min.js" defer></script>
   <script src="static/intraday.js?v=14608" defer></script>
-  <script src="static/app.js?v=14608" defer></script>
+  <script src="static/app.js?v=selection-prices-1" defer></script>
 </head>
 <body data-shared-view="true" data-static-archive="true">
   <aside class="sidebar">
@@ -60,8 +60,15 @@
     </section>
     <section class="results-panel">
       <div class="panel-title"><div><h2>入选股票 <span id="result-count" class="count">0</span></h2><p id="data-caption">等待首次更新</p></div><div class="result-tools"><button id="export" class="secondary" disabled>↓ 导出当日名单</button></div></div>
-      <div class="table-toolbar"><span class="list-hint">点击整行股票查看 K 线及分时图，支持 Enter 键选择</span><input id="search" type="search" placeholder="搜索入选股票代码或名称" aria-label="搜索股票"></div>
-      <div class="table-scroll"><table><thead id="table-head"></thead><tbody id="table-body"></tbody></table></div>
+      <div class="table-toolbar">
+        <div class="tabs" id="result-views" role="group" aria-label="入选股票展示方式">
+          <button type="button" class="tab active" data-result-view="prices" aria-pressed="true">价格表现</button>
+          <button type="button" class="tab" data-result-view="indicators" aria-pressed="false">选股指标</button>
+        </div>
+        <span id="result-hint" class="list-hint"></span>
+        <input id="search" type="search" placeholder="搜索入选股票代码或名称" aria-label="搜索股票">
+      </div>
+      <div class="table-scroll"><table id="results-table" aria-label="入选股票" aria-describedby="result-hint"><thead id="table-head"></thead><tbody id="table-body"></tbody></table></div>
       <div id="empty" class="empty"><div class="empty-icon">⌁</div><h3>从一次收盘筛选开始</h3><p>运行后，这里会列出符合策略的股票及各条均线数值。</p></div>
       <div class="table-footer"><span id="table-summary">数据尚未加载</span><div><button id="previous" class="page-button" disabled>上一页</button><span id="page-label">1 / 1</span><button id="next" class="page-button" disabled>下一页</button></div></div>
     </section>

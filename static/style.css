@@ -1498,3 +1498,79 @@ body[data-shared-view="true"] #intraday-refresh { display: none; }
   .date-calendar { right: auto; left: 0; max-width: calc(100vw - 55px); }
   .archive-controls { justify-content: flex-start; }
 }
+
+/* Selection prices and the existing indicator view share one searchable list. */
+#result-views { flex-shrink: 0; }
+#result-views button { font-size: 13px; }
+#result-hint { margin-right: auto; padding: 8px 0; line-height: 1.6; color: #657a7b; }
+.table-toolbar { gap: 18px; }
+.streak-badge.first-day { background: #f2f5f5; border-color: #e0e7e6; color: #5d7275; }
+.price-table { font-size: 14px; font-variant-numeric: tabular-nums; }
+.price-table th { color: #516568; font-size: 12px; padding-block: 14px; }
+.price-table td { padding-block: 12px; }
+.price-table th:nth-child(2), .price-table .selection-dates { text-align: left; }
+.price-table .selection-dates { width: 18%; }
+.price-table .streak-badge { padding: 3px 7px; }
+#table-body .selection-dates > small, #table-body .price-cell > small, #table-body .stock-name > small {
+  font-size: 11px; font-weight: 400; color: #65797c; margin-top: 4px;
+}
+.price-table .latest-close { font-weight: 650; }
+#table-body .older-close > small { color: #a6590f; }
+.price-table .change-cell { font-weight: 650; }
+.price-table .gain { color: #c43f3a; }
+.price-table .loss { color: #07805d; }
+.price-table .flat { color: #758389; font-weight: 400; }
+.price-sort { background: transparent; color: inherit; font: inherit; padding: 0; border: 0; }
+.price-sort span { margin-left: 4px; color: #8c9e9c; }
+.price-sort:hover, .price-table [aria-sort]:not([aria-sort="none"]) .price-sort,
+.price-table [aria-sort]:not([aria-sort="none"]) .price-sort span { color: var(--teal); }
+.price-table .detail-button { font-size: 12px; }
+@media (max-width: 1390px) {
+  .price-table { font-size: 13px; }
+  .price-table :is(td,th):not(:first-child,:last-child) { padding-inline: 8px; }
+  .price-table th { font-size: 11px; }
+  .table-toolbar { gap: 12px; }
+  #search { width: 180px; }
+}
+@media (max-width: 1100px) {
+  .table-toolbar { display: grid; grid-template-columns: auto 1fr; padding-block: 0 10px; align-items: center; gap: 5px 12px; }
+  #search { justify-self: end; max-width: 100%; }
+  #result-hint { grid-row: 2; grid-column: 1 / -1; padding: 2px 0; }
+}
+@media (max-width: 1080px) {
+  .price-table, .price-table tbody { display: block; }
+  .price-table thead { display: block; position: sticky; top: 0; z-index: 2; }
+  .price-table thead tr { display: flex; justify-content: space-between; background: #f7f9f9; padding-inline: 10px; }
+  .price-table th { display: none; border: 0; }
+  .price-table th[aria-sort] { display: block; padding-block: 10px; font-size: 11px; }
+  .price-table tbody tr {
+    display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 14px 5px;
+    align-items: center; padding: 15px; border-bottom: 1px solid var(--line);
+  }
+  .price-table tr.selected-stock { box-shadow: inset 3px 0 var(--teal); }
+  .price-table tbody tr td, .price-table tbody tr td:first-child, .price-table tbody tr td:not(:first-child,:last-child) {
+    grid-column: span 2; padding: 0; text-align: left; border: none;
+  }
+  .price-table tbody tr td.selection-dates:not(:first-child,:last-child) { grid-column: span 4; width: auto; text-align: right; }
+  .price-table tbody tr td:last-child { text-align: right; }
+  .price-table [data-label]::before {
+    content: attr(data-label); display: block; margin-bottom: 5px;
+    color: #60757c; font-size: 11px; font-weight: 400;
+  }
+  .price-table tbody tr td.price-cell { align-self: start; }
+  .price-table .detail-button { padding: 8px 0; }
+}
+@media (max-width: 600px) {
+  .results-panel .panel-title { padding: 16px; gap: 10px; }
+  .table-toolbar, .table-footer { padding-inline: 14px; }
+  #search { width: 100%; min-width: 0; }
+  .price-table thead tr { padding-inline: 5px; }
+  .price-table thead tr th[aria-sort]:not(:first-child,:last-child) { padding-inline: 3px; }
+  .table-footer { gap: 8px; flex-wrap: wrap; }
+}
+@media (max-width: 365px) {
+  .price-table .price-sort { font-size: 10px; }
+  .price-table .price-sort span { margin-left: 1px; }
+  .price-table .selection-dates small { white-space: normal; }
+  .price-table tbody tr { padding-inline: 10px; }
+}
