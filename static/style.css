@@ -1505,6 +1505,9 @@ body[data-shared-view="true"] #intraday-refresh { display: none; }
 #result-hint { margin-right: auto; padding: 8px 0; line-height: 1.6; color: #657a7b; }
 .table-toolbar { gap: 18px; }
 .streak-badge.first-day { background: #f2f5f5; border-color: #e0e7e6; color: #5d7275; }
+.streak-badge.returning { background: #fff4e2; border-color: #f1d7ae; color: #925515; }
+#table-body .selection-dates > small.previous-run { color: #905517; }
+.price-table .pending-open { font-size: 12px; color: #65797c; }
 .price-table { font-size: 14px; font-variant-numeric: tabular-nums; }
 .price-table th { color: #516568; font-size: 12px; padding-block: 14px; }
 .price-table td { padding-block: 12px; }
@@ -1540,12 +1543,16 @@ body[data-shared-view="true"] #intraday-refresh { display: none; }
 }
 @media (min-width: 1121px) and (max-width: 1330px) {
   .price-table :is(td,th):not(:first-child,:last-child) { padding-inline: 4px; }
-  .price-table :is(td,th):first-child { padding-left: 12px; }
-  .price-table :is(td,th):last-child { padding-right: 10px; }
+  .price-table :is(td,th):first-child { padding-inline: 12px 4px; }
+  .price-table :is(td,th):last-child { padding-inline: 4px 10px; }
   .price-table tr.selected-stock td:first-child { padding-left: 9px; }
   .price-table .selection-dates { width: auto; }
   .price-table .price-sort .sort-arrow { margin-left: 2px; }
   #table-body .extreme-cell > small { font-size: 10px; }
+}
+@media (min-width: 1121px) and (max-width: 1240px) {
+  .price-table .price-sort .sort-label { display: none; }
+  .price-table .price-sort::before { content: attr(data-short); }
 }
 @media (max-width: 1120px) {
   .price-table, .price-table tbody { display: block; }
@@ -1582,6 +1589,7 @@ body[data-shared-view="true"] #intraday-refresh { display: none; }
   .table-footer { gap: 8px; flex-wrap: wrap; }
 }
 @media (max-width: 365px) {
+  .price-table .price-cell[data-label]::before { font-size: 10px; white-space: normal; }
   .price-table .price-sort { font-size: 10px; }
   .price-table .price-sort .sort-arrow { margin-left: 1px; }
   .price-table .selection-dates small { white-space: normal; }

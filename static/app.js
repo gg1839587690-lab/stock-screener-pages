@@ -353,7 +353,7 @@ function renderReviewStocks() {
 }
 
 const priceColumns = [
-  ['股票 / 代码'], ['连续入选与起止日期', 'streak_days'], ['首次入选收盘价'], ['本次入选收盘价'],
+  ['股票 / 代码'], ['连续入选与起止日期', 'streak_days'], ['首次入选次日开盘'], ['本次入选次日开盘'],
   ['当前价（更新日）'], ['首次至今涨幅', 'since_start_pct'], ['本次至今涨幅', 'since_selection_pct'],
   ['最大涨幅', 'max_gain_pct'], ['最大跌幅', 'max_loss_pct'], ['操作']
 ];
@@ -365,7 +365,7 @@ function streakColumn(row) {
   const start = row.streak_start_date;
   const end = row.selection_date || row.date;
   const unbounded = !row.streak_bounded;
-  const badge = element('span', days == null ? '天数未知' : days === 1 && !unbounded ? '首日入选'
+  const badge = element('span', days == null ? '天数未知' : days === 1 && !unbounded ? (row.break_date ? '再入选' : '首日入选')
     : `连续 ${days} 天${unbounded ? '+' : ''}`, 'streak-badge');
   badge.classList.toggle('first-day', !(days >= 2));
   cell.title = days == null ? '交易日历暂不可用' : unbounded
@@ -373,6 +373,16 @@ function streakColumn(row) {
     : '按同一策略版本连续入选的交易日计算，中断后重新计数。';
   const dates = start && start !== end ? `${start} 至 ${end}` : end;
   cell.append(badge, element('small', (start && unbounded ? '已知 ' : '') + dates));
+  if (row.break_date) {
+    const count = row.previous_days + (row.previous_bounded ? '' : '+');
+    const ago = row.break_age == null ? '' : ` · 距今 ${row.break_age} 天`;
+    if (days === 1) badge.classList.add('returning');
+    cell.append(element('small', `上轮连选 ${count} 天 · 中断 ${row.break_days} 天`, 'previous-run'),
+      element('small', `${row.break_date} 中断${ago}`));
+    cell.title += `\n上轮 ${row.previous_start_date} 至 ${row.previous_end_date}，连选${row.previous_bounded ? '' : '至少'} ${row.previous_days} 个交易日。`
+      + `\n${row.break_date} 起连续 ${row.break_days} 个交易日未入选。`
+      + (row.break_as_of ? `截至 ${row.break_as_of}，距中断日 ${row.break_age} 个交易日。` : '');
+  }
   return cell;
 }
 
@@ -383,12 +393,31 @@ function closeCell(price, label, note) {
   return td;
 }
 
-function changeCell(value, label) {
+function entryCell(row, first) {
+  const key = first ? 'first_open' : 'selection_open';
+  const date = row[key + '_date'];
+  const close = first ? row.streak_start_close : row.selection_close;
+  const snapshot = first ? row.start_snapshot : row.selection_snapshot;
+  const label = first ? '首次入选次日开盘' : '本次入选次日开盘';
+  const note = (snapshot ? '快照收 ' : '入选收 ') + (Number.isFinite(close) ? closeFormat.format(close) : '—');
+  const td = closeCell(row[key], label, note);
+  if (Number.isFinite(row[key])) {
+    td.title = `${date} 开盘价，作为${first ? '首次至今涨幅及最大涨跌幅' : '本次至今涨幅'}的计算基准`;
+  } else {
+    const pending = row[key + '_state'] === 'pending';
+    td.firstChild.textContent = pending ? '待次日开盘' : '缺开盘价';
+    td.classList.add('pending-open');
+    td.title = pending ? '下一交易日收盘行情更新后计算' : (date || '下一交易日') + ' 缺少有效开盘价，不顺延';
+  }
+  return td;
+}
+
+function changeCell(value, label, state) {
   const amount = Number.isFinite(value) ? Number(value.toFixed(2)) : null;
   const td = element('td', amount == null ? '—' : (amount > 0 ? '+' : '') + amount.toFixed(2) + '%',
     'change-cell ' + (amount > 0 ? 'gain' : amount < 0 ? 'loss' : 'flat'));
   td.dataset.label = label;
-  if (amount == null) td.title = '缺少同一前复权口径的行情，无法计算涨幅';
+  if (amount == null) td.title = state === 'pending' ? '待次日开盘行情更新' : '缺少有效次日开盘价或最新收盘价';
   return td;
 }
 
@@ -405,10 +434,10 @@ function extremeCell(row, key, label) {
     td.title = `${date}，本轮首次入选后的第 ${day} 个交易日，首次达到该${label}`;
   } else if (value === 0) {
     note = key === 'max_gain' ? '未上涨' : '未下跌';
-    td.title = '已观察日内' + (key === 'max_gain' ? '最高价未超过' : '最低价未跌破') + '首次入选收盘价';
+    td.title = '已观察日内' + (key === 'max_gain' ? '最高价未超过' : '最低价未跌破') + '首次入选次日开盘价';
   } else {
-    note = row.current_date && row.current_date === row.streak_start_date ? '待次日' : '缺行情';
-    td.title = note === '待次日' ? '首次入选后尚无新的收盘行情' : '缺少同一前复权口径的入选收盘价或区间高低价';
+    note = row.first_open_state === 'pending' ? '待次日' : '缺行情';
+    td.title = note === '待次日' ? '首次入选后尚无新的收盘行情' : '缺少有效次日开盘价或区间高低价';
   }
   if (missing) {
     td.title += `。区间缺 ${missing} 个交易日行情，仅统计有行情的交易日`;
@@ -426,11 +455,9 @@ function appendPriceCells(tr, row) {
     last.title = '该股最新交易日缺行情，按所示日期的收盘价计算涨幅';
     last.classList.add('older-close');
   }
-  const firstNote = [row.streak_start_date && !row.streak_bounded ? '已知起点' : '', row.start_snapshot ? '快照' : ''].filter(Boolean).join(' · ');
-  tr.append(streakColumn(row),
-    closeCell(row.streak_start_close, '首次入选收盘价', firstNote),
-    closeCell(row.selection_close, '本次入选收盘价', row.selection_snapshot ? '入选快照' : ''),
-    last, changeCell(row.since_start_pct, '首次至今涨幅'), changeCell(row.since_selection_pct, '本次至今涨幅'),
+  tr.append(streakColumn(row), entryCell(row, true), entryCell(row, false), last,
+    changeCell(row.since_start_pct, '首次至今涨幅', row.first_open_state),
+    changeCell(row.since_selection_pct, '本次至今涨幅', row.selection_open_state),
     extremeCell(row, 'max_gain', '最大涨幅'), extremeCell(row, 'max_loss', '最大跌幅'));
 }
 
@@ -466,7 +493,7 @@ function renderTable() {
   const prices = resultView === 'prices';
   $('results-table').classList.toggle('price-table', prices);
   $('result-hint').textContent = prices
-    ? '最大涨跌幅以本轮首次入选收盘价为基准，取此后盘中高低价。下一交易日为第 1 天，同值取最早一天。'
+    ? '两段涨幅分别从首次、本次入选的次日开盘算起。最大涨跌幅从首次入选次日开盘算起，含当天盘中高低价。天数均按交易日计算。'
       + (current?.results.some(row => row.range_missing_days) ? ' * 区间行情不全。' : '')
     : '点击整行查看 K 线和分时，支持 Enter 键选择。';
   const text = $('search').value.trim().toLowerCase();
