@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>均线研究室 · A股收盘选股</title>
-  <link rel="stylesheet" href="static/style.css?v=next-open-3">
+  <link rel="stylesheet" href="static/style.css?v=lab3">
   <script src="static/vendor/echarts.min.js" defer></script>
   <script src="static/intraday.js?v=14608" defer></script>
-  <script src="static/app.js?v=next-open-3" defer></script>
+  <script src="static/app.js?v=lab3" defer></script>
 </head>
 <body data-shared-view="true" data-static-archive="true">
   <aside class="sidebar">
@@ -15,8 +15,10 @@
     <div class="side-label">工作空间</div>
     <a class="nav-item active" href="#overview"><span>▦</span> 收盘选股</a>
     
+    <details class="other-studies"><summary>其他研究</summary>
     <a class="nav-item" href="static/swing/index.html"><span>↗</span> 金叉回测</a>
     <a class="nav-item" href="static/shapes/index.html"><span>⌁</span> 14608选股策略</a>
+    </details>
     <a id="review-nav" class="nav-item" href="#short-review" hidden><span>◷</span> 短线复盘</a>
     <a class="nav-item" href="#rules"><span>≋</span> 策略规则</a>
     <div class="side-bottom"><span class="local-dot"></span> 公开档案 · GitHub Pages<small>沪深北 A 股 / 前复权 / 日线</small></div>
@@ -25,11 +27,16 @@
     <header class="topbar"><div class="strategy-picker"><div id="strategy-categories" class="strategy-categories" role="group" aria-label="策略类别"><button data-category="trend" class="active" aria-pressed="true">趋势策略</button><button data-category="short-term" aria-pressed="false">短线策略</button></div><label for="strategy">我的策略</label><select id="strategy"><option value="ma-pullback">均线多头回调</option></select><small id="strategy-version">独立保存策略与历史记录</small></div><div class="topbar-actions"><button id="share-page" class="secondary">分享网页</button><span id="schedule" class="top-tag">手动更新可用</span></div></header>
     <section class="heading">
       <div><h1 id="strategy-title">均线多头回调</h1><p id="strategy-summary">中长期均线多头排列，短期均线回调，近10日守住MA40。</p></div>
-      <div class="actions"><a class="secondary study-mobile" href="static/shapes/index.html">14608选股策略</a><a class="secondary study-mobile" href="static/swing/index.html">金叉回测</a><button id="refresh" class="primary">↻ <span>更新全部策略</span></button><button id="force" class="secondary" title="重新获取行情并更新全部策略">强制刷新全部</button></div>
+      <div class="actions"><button id="refresh" class="primary">↻ <span>更新全部策略</span></button>
+      <details class="more-actions"><summary>更多操作</summary><div>
+        <button id="force" class="secondary" title="重新获取行情并更新全部策略">强制刷新全部</button>
+        <button id="backfill" class="secondary">补算本策略近30天</button>
+        <a href="static/shapes/index.html">14608选股策略</a><a href="static/swing/index.html">金叉回测</a>
+      </div></details></div>
     </section>
     <div class="shared-view-note">只读档案 · 交易日范围 2026-11-26 至 2026-12-25</div>
     <section id="notice" class="notice" role="status">正在读取已发布的选股记录…</section>
-    <section id="global-update" class="global-update" aria-label="全部策略更新进度" hidden><div class="global-update-heading"><strong>全部策略更新</strong><span id="global-update-status"></span></div><p id="global-update-message"></p><progress id="global-update-progress" max="1" value="0"></progress><div id="global-update-items" class="global-update-items"></div></section>
+    <details id="global-update" class="global-update" aria-label="全部策略更新进度" hidden><summary class="global-update-heading"><strong>查看各策略更新进度</strong><span id="global-update-status"></span></summary><p id="global-update-message"></p><progress id="global-update-progress" max="1" value="0"></progress><div id="global-update-items" class="global-update-items"></div></details>
     <section id="short-context" class="short-context" aria-label="短线观察数据范围" hidden></section>
     <section class="stats">
       <article><span>符合全部条件</span><strong id="matched">—</strong><small id="rule-count">满足当前策略全部条件</small><i class="stat-symbol">↗</i></article>
@@ -41,7 +48,6 @@
     <section class="archive-bar" aria-label="历史选股回看">
       <div><strong>历史选股回看</strong><small id="archive-caption">每天的入选名单自动保存</small></div>
       <div class="archive-controls">
-        <button id="backfill" class="secondary">补算本策略近30天</button>
         <button id="older-day" class="secondary" disabled>← 上一交易日</button>
         <div class="date-picker-wrap">
           <button id="date-picker" class="date-picker" aria-expanded="false" aria-controls="date-calendar">选择选股日期 ▾</button>
@@ -57,7 +63,7 @@
         <button id="newer-day" class="secondary" disabled>下一交易日 →</button>
         <button id="latest-day" class="secondary">回到最近</button>
       </div>
-      <div id="recent-days" class="recent-days" aria-label="最近选股日期"></div>
+      <details class="recent-group"><summary>最近七次选股</summary><div id="recent-days" class="recent-days" aria-label="最近选股日期"></div></details>
     </section>
     <section class="results-panel">
       <div class="panel-title"><div><h2>入选股票 <span id="result-count" class="count">0</span></h2><p id="data-caption">等待首次更新</p></div><div class="result-tools"><button id="export" class="secondary" disabled>↓ 导出当日名单</button></div></div>
